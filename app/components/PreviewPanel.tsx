@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import EditorialPanel from "./EditorialPanel";
 import StudioIcon from "./StudioIcon";
 import EditableText from "./EditableText";
 import { canMoveAnswer, moveAnswer, linkedAnswerKind } from "../lib/answerOrder";
@@ -74,6 +75,9 @@ function buildHwpHtml(q: Question, includeAnswer: boolean) {
       `<p style="${font}"><b>[2022 개정 성취기준 연계 후보]</b> ${escapeHtml(q.achievementStandard)} ${escapeHtml(cleanAchievementDesc(q.achievementDesc))}</p>` +
       answerBody +
       `<p style="${font}"><b>[해설]</b><br>${escapeHtml(q.explanation)}</p>` +
+      (q.answerEvidence ? `<p style="${font}"><b>[정답 근거]</b> ${escapeHtml(q.answerEvidence)}</p>` : "") +
+      (q.intent ? `<p style="${font}"><b>[출제 의도]</b> ${escapeHtml(q.intent)}</p>` : "") +
+      (q.choiceAnalysis?.map((v,i)=>`<p style="${font}">${CHOICE_MARKS[i]} ${escapeHtml(v)}</p>`).join("") ?? "") +
       (q.translation ? `<p style="${font}"><b>[해석]</b><br>${escapeHtml(q.translation)}</p>` : "") +
       (q.vocabulary ? `<p style="${font}"><b>[어휘]</b> ${escapeHtml(q.vocabulary)}</p>` : "") +
       `</div>`
@@ -120,6 +124,9 @@ function buildPlainText(q: Question, includeAnswer: boolean) {
       `[해설]`,
       q.explanation
     );
+    if(q.answerEvidence) lines.push("[정답 근거]",q.answerEvidence);
+    if(q.intent) lines.push("[출제 의도]",q.intent);
+    if(q.choiceAnalysis?.length) lines.push("[선지별 풀이]",...q.choiceAnalysis.map((v,i)=>`${CHOICE_MARKS[i]} ${v}`));
     if (q.translation) lines.push("", "[해석]", q.translation);
     if (q.vocabulary) {
       lines.push("", `[어휘] ${q.vocabulary}`);
@@ -197,7 +204,7 @@ export default function PreviewPanel({
   if (!question) return <EmptyCard />;
 
   const q = question;
-  const update = (patch: Partial<Question>) => { if(patch.passage!==undefined && patch.passage!==q.passage)setGlosses([]); onChange({ ...q, ...patch }); };
+  const update = (patch: Partial<Question>) => { if(patch.passage!==undefined && patch.passage!==q.passage)setGlosses([]); onChange({ ...q, ...patch, reviewStatus:"draft", ...(patch.passage!==undefined||patch.choices!==undefined||patch.instruction!==undefined?{choiceAnalysis:undefined,answerEvidence:undefined}:{}) }); };
   const answerVisible = studentMode ? graded : showAnswer;
   const linkedKind = linkedAnswerKind(q);
   const changeAnswer = async (i:number) => {
@@ -715,6 +722,9 @@ export default function PreviewPanel({
               {([['기존 문항',q],['수정 문항',candidate.revised]] as const).map(([label,item])=><div key={label} className="rounded border p-3 text-sm whitespace-pre-wrap"><p className="font-bold mb-2">{label}</p>{item.boxContent && <p className="mb-2">[제시문] {item.boxContent}</p>}<p>{item.passage}</p><p className="mt-2">{item.choices.map((c,i)=>`${CHOICE_MARKS[i]} ${stripMark(c)}`).join('\n')}</p><p className="mt-2">[정답] {CHOICE_MARKS[item.answer]}</p><p>[해설] {item.explanation}</p><p>[해석] {item.translation}</p></div>)}
               <div className="flex gap-2"><button type="button" className="rounded bg-teal-700 px-4 py-2 text-white text-sm font-bold" onClick={()=>{onChange(candidate.revised);setGlosses([]);setCandidate(null);onToast('수정 문항을 적용했습니다.');}}>수정 적용</button><button type="button" className="rounded border px-4 py-2 text-sm" onClick={()=>setCandidate(null)}>원본 유지</button></div>
             </div>}
+            {q.answerEvidence && <div className="mt-3 text-sm"><b>[정답 근거]</b><p className="whitespace-pre-wrap">{q.answerEvidence}</p></div>}
+            {q.intent && <div className="mt-3 text-sm"><b>[출제 의도]</b><p>{q.intent}</p></div>}
+            {!!q.choiceAnalysis?.length && <div className="mt-3 space-y-1 text-sm"><b>[선지별 풀이]</b>{q.choiceAnalysis.map((v,i)=><p key={i}>{CHOICE_MARKS[i]} {v}</p>)}</div>}
             <div className="mt-3.5 border-t border-teal-200/60 pt-3">
               <p className="mb-1 text-sm font-bold text-teal-950">[해석]</p>
               <EditableText value={q.translation ?? ""} onChange={v => update({translation:v})} readOnly={studentMode} multiline className="text-sm leading-relaxed text-slate-800 whitespace-pre-line" />
@@ -735,6 +745,7 @@ export default function PreviewPanel({
         )}
       </article>
 
+      {!studentMode && <EditorialPanel key={q.id} q={q} onChange={onChange}/>}
       {/* 어휘 수준 점검 (출제자 모드) */}
       {!studentMode && (
         <VocabCheckPanel
@@ -757,7 +768,7 @@ export default function PreviewPanel({
       )}
 
       <section className="mt-6 rounded-2xl border border-slate-200 bg-white p-4 space-y-3 print:hidden">
-        <h3 className="text-sm font-bold text-slate-700">문항 관리</h3>
+        <h3 className="text-sm font-bold text-slate-700">문항 관리</h3><label className="text-sm">검토 상태 <select className="border rounded p-1" value={q.reviewStatus??"draft"} onChange={e=>onChange({...q,reviewStatus:e.target.value as Question["reviewStatus"]})}><option value="draft">초안</option><option value="reviewing">검토 중</option><option value="approved">개발자 검토 완료</option></select></label>
         <div className="flex flex-wrap gap-2">
           {onSave&&<button className="rounded-lg bg-teal-700 text-white px-4 py-2 text-sm font-bold flex items-center gap-2" onClick={()=>onSave(q)}><StudioIcon name="archive" size={16}/>문항 저장</button>}
           {onReview&&<button className="rounded-lg border px-4 py-2 text-sm font-bold flex items-center gap-2" onClick={()=>onReview(q)}><StudioIcon name="all" size={16}/>문항 검토</button>}

@@ -151,13 +151,16 @@ const RESPONSE_SCHEMA = {
     choices: { type: "ARRAY", items: { type: "STRING" }, description: "선택형 5개, 서술형은 빈 배열" },
     answer: { type: "INTEGER", description: "정답 인덱스 0~4, 서술형은 -1" },
     explanation: { type: "STRING" },
+    choiceAnalysis: {type:"ARRAY",items:{type:"STRING"},description:"Five Korean rationales, in choice order, why each is correct or incorrect; empty for constructed"},
+    answerEvidence: {type:"STRING",description:"Exact English evidence quotation and Korean reasoning"},
+    intent: {type:"STRING",description:"Korean assessment purpose"},
     translation: { type: "STRING", description: "완성된 전체 영어 지문 또는 대본의 자연스러운 한국어 해석" },
     vocabulary: { type: "STRING" },
     modelAnswer: { type: "STRING" },
     scoringCriteria: { type: "STRING" },
   },
-  required: ["instruction", "boxContent", "passage", "choices", "answer", "explanation", "translation", "vocabulary", "modelAnswer", "scoringCriteria"],
-  propertyOrdering: ["instruction", "boxContent", "passage", "choices", "answer", "explanation", "translation", "vocabulary", "modelAnswer", "scoringCriteria"],
+  required: ["instruction", "boxContent", "passage", "choices", "answer", "explanation", "choiceAnalysis", "answerEvidence", "intent", "translation", "vocabulary", "modelAnswer", "scoringCriteria"],
+  propertyOrdering: ["instruction", "boxContent", "passage", "choices", "answer", "explanation", "choiceAnalysis", "answerEvidence", "intent", "translation", "vocabulary", "modelAnswer", "scoringCriteria"],
 };
 
 interface RawAiQuestion {
@@ -168,6 +171,9 @@ interface RawAiQuestion {
   answer: number;
   explanation: string;
   translation: string;
+  choiceAnalysis: string[];
+  answerEvidence: string;
+  intent: string;
   vocabulary: string;
   modelAnswer: string;
   scoringCriteria: string;
@@ -430,6 +436,8 @@ function buildValidatedQuestion(
     answer: constructed ? -1 : raw.answer,
     explanation: raw.explanation?.trim() ?? "",
     translation: raw.translation?.trim() || undefined,
+    choiceAnalysis: !constructed && raw.choiceAnalysis?.length===5 ? raw.choiceAnalysis : undefined,
+    answerEvidence: raw.answerEvidence?.trim(), intent: raw.intent?.trim(), reviewStatus:"draft",
     vocabulary: raw.vocabulary?.trim() || undefined,
     format: constructed ? "constructed" : "mcq",
     modelAnswer: constructed ? raw.modelAnswer?.trim() : undefined,

@@ -17,8 +17,11 @@ export function moveAnswer(q: Question, next: number): Question {
   [choices[old], choices[next]] = [choices[next], choices[old]];
   const remap = (i: number) => i === old ? next : i === next ? old : i;
   // Single pass avoids replacing a reference twice. Only explicit choice marks / number labels.
-  const explanation = q.explanation.replace(/[①②③④⑤]|(?:정답|오답|선지|선택지)\s*(?:은|는|이|가|:)?\s*[1-5]\s*번(?!째)|(?<!\d)[1-5]\s*번\s*(?:선지|선택지)/g, m => CHOICE_MARKS.includes(m) ? CHOICE_MARKS[remap(CHOICE_MARKS.indexOf(m))] : m.replace(/[1-5]/, n => String(remap(Number(n)-1)+1)));
-  return {...q, choices, answer: next, explanation};
+  const remapText = (text:string) => text.replace(/[①②③④⑤]|(?:정답|오답|선지|선택지)\s*(?:은|는|이|가|:)?\s*[1-5]\s*번(?!째)|(?<!\d)[1-5]\s*번\s*(?:선지|선택지)/g, m => CHOICE_MARKS.includes(m) ? CHOICE_MARKS[remap(CHOICE_MARKS.indexOf(m))] : m.replace(/[1-5]/, n => String(remap(Number(n)-1)+1)));
+  const explanation=remapText(q.explanation);
+  const choiceAnalysis=q.choiceAnalysis?.length===5?q.choiceAnalysis.map(remapText):undefined;
+  if(choiceAnalysis) [choiceAnalysis[old],choiceAnalysis[next]]=[choiceAnalysis[next],choiceAnalysis[old]];
+  return {...q, choices, answer: next, explanation, choiceAnalysis, answerEvidence:q.answerEvidence?remapText(q.answerEvidence):undefined, reviewStatus:"draft"};
 }
 
 export function linkedAnswerKind(q: Question): 'insertion' | 'grammar' | 'vocabulary' | null {

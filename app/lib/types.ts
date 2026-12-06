@@ -277,6 +277,10 @@ export interface Question {
   explanation: string;
   /** 완성 지문 한국어 해석 (기존 저장 문항은 없을 수 있음) */
   translation?: string;
+  choiceAnalysis?: string[];
+  answerEvidence?: string;
+  intent?: string;
+  reviewStatus?: "draft" | "reviewing" | "approved";
   /** 어휘 정리 */
   vocabulary?: string;
   /** 난이도 (상/중/하) */
