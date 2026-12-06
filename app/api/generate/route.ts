@@ -1,4 +1,5 @@
-import { generateWithAi, isAiEnabled } from "../../lib/aiGenerator";
+export const maxDuration = 260;
+import { aiErrorResponse, generateWithAi, isAiEnabled } from "../../lib/aiGenerator";
 import type { GenerateSettings } from "../../lib/types";
 
 interface GenerateRequest {
@@ -28,7 +29,6 @@ export async function POST(request: Request) {
     const question = await generateWithAi(s, avoid);
     return Response.json({ question });
   } catch (err) {
-    console.error("[generate] AI request failed", err instanceof Error ? err.name : "Error");
-    return Response.json({ error: "AI 요청을 완료하지 못했습니다. API 설정, 사용 한도 또는 네트워크를 확인한 후 다시 시도해 주세요." }, { status: 502 });
+    return aiErrorResponse(err, "generate");
   }
 }

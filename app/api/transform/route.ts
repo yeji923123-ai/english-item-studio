@@ -1,4 +1,5 @@
-import { isAiEnabled, transformWithAi } from "../../lib/aiGenerator";
+export const maxDuration = 260;
+import { aiErrorResponse, isAiEnabled, transformWithAi } from "../../lib/aiGenerator";
 import type { TransformSettings } from "../../lib/types";
 
 interface TransformRequest {
@@ -25,7 +26,6 @@ export async function POST(request: Request) {
     const question = await transformWithAi(s);
     return Response.json({ question });
   } catch (err) {
-    console.error("[transform] AI request failed", err instanceof Error ? err.name : "Error");
-    return Response.json({ error: "AI 요청을 완료하지 못했습니다. API 설정, 사용 한도 또는 네트워크를 확인한 후 다시 시도해 주세요." }, { status: 502 });
+    return aiErrorResponse(err, "transform");
   }
 }

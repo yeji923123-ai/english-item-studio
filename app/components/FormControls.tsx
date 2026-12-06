@@ -25,12 +25,14 @@ export type SelectOption = string | { value: string; label: string };
 export function Select({
   value,
   options,
+  groups,
   onChange,
   disabled,
   placeholder,
 }: {
   value: string;
   options: SelectOption[];
+  groups?: { label: string; options: string[] }[];
   onChange: (v: string) => void;
   disabled?: boolean;
   placeholder: string;
@@ -48,7 +50,11 @@ export function Select({
         <option value="" disabled>
           {placeholder}
         </option>
-        {options.map((o) => {
+        {groups ? groups.map((group) => (
+          <optgroup key={group.label} label={group.label}>
+            {group.options.map((option) => <option key={option} value={option}>{option}</option>)}
+          </optgroup>
+        )) : options.map((o) => {
           const val = typeof o === "string" ? o : o.value;
           const lbl = typeof o === "string" ? o : o.label;
           return (

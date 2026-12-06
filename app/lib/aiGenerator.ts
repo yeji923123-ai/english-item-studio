@@ -120,6 +120,7 @@ function buildPrompt(s: GenerateSettings, avoid: string[], nonce: string): strin
 - 난이도: ${DIFFICULTY_LABELS[s.difficulty]}  → 지문 기준: ${LENGTH_GUIDE[s.level][s.difficulty]}
 - 문항 분류: ${s.categoryKey}. ${s.categoryLabel}${s.subType ? ` > ${s.subType}` : ""}
 - 주제/소재: ${s.topic}
+${s.level === "elementary" ? "- 소재는 구체적인 일상 상황과 친숙한 인물·행동 중심으로 전개하고, 사회·환경·디지털 소재도 생활 속 사례로 쉽게 다룬다." : s.level === "middle" ? "- 소재는 친숙한 생활 경험에서 출발하되 사회·문화·과학·환경 등으로 확장하고, 목표 난이도에 맞는 설명·비교·인과 관계를 활용한다." : ""}
 - 2022 개정 영어과 교육과정 성취기준과 학교급 어휘 목록을 준수할 것
 
 [형식 기준]
@@ -206,44 +207,81 @@ ${formatGuide(s)}
 ${s.sourceText.trim()}`;
 }
 
-export async function callGeminiRaw<T = RawAiQuestion>(
-  prompt: string,
-  temperature: number,
-  schema: object = RESPONSE_SCHEMA,
-): Promise<T> {
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey) throw new Error("GEMINI_API_KEY가 설정되지 않았습니다.");
-  const model = process.env.GEMINI_MODEL || DEFAULT_MODEL;
-
-  const res = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
-      body: JSON.stringify({
-        contents: [{ role: "user", parts: [{ text: prompt }] }],
-        generationConfig: {
-          temperature,
-          responseMimeType: "application/json",
-          responseSchema: schema,
-        },
-      }),
-      signal: AbortSignal.timeout(90_000),
-    },
-  );
-
-  if (!res.ok) {
-    const detail = await res.text().catch(() => "");
-    throw new Error(`Gemini API 오류 (${res.status}): ${detail.slice(0, 300)}`);
+class GeminiRequestError extends Error {
+  constructor(public readonly status: number, public readonly model: string) {
+    super(`Gemini API (${status})`);
+    this.name = "GeminiRequestError";
   }
+}
 
-  const data = await res.json();
-  const text: string | undefined = data?.candidates?.[0]?.content?.parts
-    ?.map((p: { text?: string }) => p.text ?? "")
-    .join("");
-  if (!text) throw new Error("Gemini 응답이 비어 있습니다.");
+export function aiErrorResponse(err: unknown, context: string): Response {
+  const code = err instanceof GeminiRequestError ? err.status : 502;
+  const model = err instanceof GeminiRequestError ? err.model : "unknown";
+  console.error(`[${context}] AI request failed`, { status: code, model, kind: err instanceof Error ? err.name : "Error" });
+  const messages: Record<number, string> = {
+    400: "AI 요청 형식 또는 모델 설정 오류(400). 관리자에게 문의하세요.",
+    401: "AI API 인증 실패(401). API 키 설정을 확인하세요.",
+    403: "AI API 접근 권한 오류(403). 프로젝트와 키 권한을 확인하세요.",
+    404: "AI 모델을 사용할 수 없습니다(404). 모델 설정을 확인하세요.",
+    429: "AI 사용 한도 초과(429). Google AI Studio의 현재 모델별 할당량을 확인하세요.",
+    503: "AI 서버가 일시적으로 혼잡합니다(503). 잠시 후 다시 시도하세요.",
+    504: "AI 응답 시간 초과(504). 문항 수를 줄여 다시 시도하세요.",
+    422: "AI 응답이 비어 있거나 형식이 올바르지 않습니다. 다시 시도하세요.",
+  };
+  return Response.json({ error: messages[code] ?? "AI 요청 실패: 서버 연결 또는 응답 처리 오류입니다. Vercel 로그를 확인하세요." }, { status: code === 422 ? 502 : code });
+}
 
-  return JSON.parse(text) as T;
+// Resolve the exact model identifier from the provider instead of guessing it.
+async function discoverFallback(apiKey: string): Promise<string | undefined> {
+  let pageToken = "";
+  for (let i = 0; i < 3; i++) {
+    const url = new URL("https://generativelanguage.googleapis.com/v1beta/models");
+    url.searchParams.set("pageSize", "100");
+    if (pageToken) url.searchParams.set("pageToken", pageToken);
+    const res = await fetch(url, { headers: { "x-goog-api-key": apiKey }, signal: AbortSignal.timeout(5_000), cache: "no-store" });
+    if (!res.ok) return undefined;
+    const data = await res.json() as { models?: {name: string; displayName?: string; supportedGenerationMethods?: string[]}[]; nextPageToken?: string };
+    const match = data.models?.find(m => /gemini[\s-]*4[\s-]*hydrogen/i.test(m.displayName ?? "") || /gemini-4-hydrogen(?:$|-)/i.test(m.name));
+    if (match?.supportedGenerationMethods?.includes("generateContent")) return match.name.replace(/^models\//, "");
+    if (!data.nextPageToken) break;
+    pageToken = data.nextPageToken;
+  }
+  return undefined;
+}
+
+async function requestGemini<T>(apiKey: string, model: string, prompt: string, temperature: number, schema: object): Promise<T> {
+  const started = Date.now();
+  try {
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
+      { method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
+        body: JSON.stringify({ contents: [{ role: "user", parts: [{ text: prompt }] }], generationConfig: { temperature, responseMimeType: "application/json", responseSchema: schema } }),
+        signal: AbortSignal.timeout(110_000), cache: "no-store" },
+    );
+    if (!res.ok) throw new GeminiRequestError(res.status, model);
+    const data = await res.json();
+    const text: string | undefined = data?.candidates?.[0]?.content?.parts?.filter((p: { thought?: boolean }) => !p.thought).map((p: {text?: string}) => p.text ?? "").join("");
+    if (!text) throw new GeminiRequestError(422, model);
+    try { return JSON.parse(text) as T; } catch { throw new GeminiRequestError(422, model); }
+  } catch (err) {
+    const failure = err instanceof GeminiRequestError ? err : new GeminiRequestError(err instanceof Error && /TimeoutError|AbortError/.test(err.name) ? 504 : 502, model);
+    console.warn("[gemini] request failed", { model, status: failure.status, elapsedMs: Date.now() - started });
+    throw failure;
+  }
+}
+
+export async function callGeminiRaw<T = RawAiQuestion>(prompt: string, temperature: number, schema: object = RESPONSE_SCHEMA): Promise<T> {
+  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  if (!apiKey) throw new GeminiRequestError(401, "unset");
+  const primary = process.env.GEMINI_MODEL?.trim() || DEFAULT_MODEL;
+  try { return await requestGemini<T>(apiKey, primary, prompt, temperature, schema); }
+  catch (err) {
+    if (!(err instanceof GeminiRequestError) || ![404, 429, 500, 502, 503, 504].includes(err.status)) throw err;
+    const fallback = process.env.GEMINI_FALLBACK_MODEL?.trim() || await discoverFallback(apiKey).catch(() => undefined);
+    if (!fallback || fallback === primary) throw err;
+    console.info("[gemini] switching model", { primary, fallback, status: err.status });
+    return requestGemini<T>(apiKey, fallback, prompt, temperature, schema);
+  }
 }
 
 function buildValidatedQuestion(

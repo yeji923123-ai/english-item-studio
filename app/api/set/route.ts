@@ -1,4 +1,5 @@
-import { buildSetWithAi, isAiEnabled } from "../../lib/aiGenerator";
+export const maxDuration = 260;
+import { aiErrorResponse, buildSetWithAi, isAiEnabled } from "../../lib/aiGenerator";
 import type { Question } from "../../lib/types";
 
 /** 지문 1개로 내신 대비 3종 세트(주제·어법 고치기·요약문 완성) 생성 */
@@ -20,7 +21,6 @@ export async function POST(request: Request) {
     const questions = await buildSetWithAi(q);
     return Response.json({ questions });
   } catch (err) {
-    console.error("[set] AI request failed", err instanceof Error ? err.name : "Error");
-    return Response.json({ error: "AI 요청을 완료하지 못했습니다. API 설정, 사용 한도 또는 네트워크를 확인한 후 다시 시도해 주세요." }, { status: 502 });
+    return aiErrorResponse(err, "set");
   }
 }

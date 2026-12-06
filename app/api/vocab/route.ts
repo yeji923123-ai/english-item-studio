@@ -1,4 +1,5 @@
-import { glossWithAi, isAiEnabled } from "../../lib/aiGenerator";
+export const maxDuration = 260;
+import { aiErrorResponse, glossWithAi, isAiEnabled } from "../../lib/aiGenerator";
 import type { Level } from "../../lib/types";
 
 interface VocabRequest {
@@ -33,11 +34,7 @@ export async function POST(request: Request) {
     );
     return Response.json({ items });
   } catch (err) {
-    console.error("[vocab] 주석 추천 실패:", err);
-    return Response.json(
-      { error: `AI 주석 추천에 실패했습니다. (${err instanceof Error ? err.message.slice(0, 120) : "알 수 없는 오류"})` },
-      { status: 502 },
-    );
+    return aiErrorResponse(err, "vocab");
   }
 }
 
