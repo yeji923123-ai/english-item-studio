@@ -13,8 +13,8 @@ import {
 } from "./types";
 
 /* ================================================================
- * Gemini API 기반 신규 문항 생성기 (서버 전용)
- * - API 키는 서버 환경변수(GEMINI_API_KEY)에서만 읽으며 브라우저로 노출되지 않습니다.
+ * Groq / Gemini API 기반 신규 문항 생성기 (서버 전용)
+ * - API 키는 서버 환경변수(GROQ_API_KEY, GEMINI_API_KEY)에서만 읽으며 브라우저로 노출되지 않습니다.
  * ================================================================ */
 
 const DEFAULT_MODEL = "gemini-flash-latest";
@@ -169,7 +169,7 @@ interface RawAiQuestion {
 }
 
 export function isAiEnabled(): boolean {
-  return Boolean(process.env.GEMINI_API_KEY);
+  return Boolean(process.env.GROQ_API_KEY?.trim() || process.env.GEMINI_API_KEY?.trim());
 }
 
 function buildTransformPrompt(s: TransformSettings): string {
@@ -207,24 +207,25 @@ ${formatGuide(s)}
 ${s.sourceText.trim()}`;
 }
 
-class GeminiRequestError extends Error {
-  constructor(public readonly status: number, public readonly model: string) {
-    super(`Gemini API (${status})`);
-    this.name = "GeminiRequestError";
+class AiRequestError extends Error {
+  constructor(public readonly status: number, public readonly model: string, public readonly provider = "gemini") {
+    super(`${provider} API (${status})`);
+    this.name = "AiRequestError";
   }
 }
 
 export function aiErrorResponse(err: unknown, context: string): Response {
-  const code = err instanceof GeminiRequestError ? err.status : 502;
-  const model = err instanceof GeminiRequestError ? err.model : "unknown";
-  console.error(`[${context}] AI request failed`, { status: code, model, kind: err instanceof Error ? err.name : "Error" });
+  const code = err instanceof AiRequestError ? err.status : 502;
+  const model = err instanceof AiRequestError ? err.model : "unknown";
+  const provider = err instanceof AiRequestError ? err.provider : "unknown";
+  console.error(`[${context}] AI request failed`, { status: code, model, provider, kind: err instanceof Error ? err.name : "Error" });
   const messages: Record<number, string> = {
     400: "AI 요청 형식 또는 모델 설정 오류(400). 관리자에게 문의하세요.",
     401: "AI API 인증 실패(401). API 키 설정을 확인하세요.",
     403: "AI API 접근 권한 오류(403). 프로젝트와 키 권한을 확인하세요.",
     404: "AI 모델을 사용할 수 없습니다(404). 모델 설정을 확인하세요.",
-    429: "AI 사용 한도 초과(429). Google AI Studio의 현재 모델별 할당량을 확인하세요.",
-    503: "AI 서버가 일시적으로 혼잡합니다(503). 잠시 후 다시 시도하세요.",
+    429: "AI 사용 한도 초과(429). Groq 또는 Google AI Studio의 현재 모델별 할당량을 확인하세요.",
+    503: "사용 가능한 AI 서버가 응답하지 않았습니다(503). 관리자에게 연결 상태 확인을 요청하세요.",
     504: "AI 응답 시간 초과(504). 문항 수를 줄여 다시 시도하세요.",
     422: "AI 응답이 비어 있거나 형식이 올바르지 않습니다. 다시 시도하세요.",
   };
@@ -256,32 +257,115 @@ async function requestGemini<T>(apiKey: string, model: string, prompt: string, t
       `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
       { method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
         body: JSON.stringify({ contents: [{ role: "user", parts: [{ text: prompt }] }], generationConfig: { temperature, responseMimeType: "application/json", responseSchema: schema } }),
-        signal: AbortSignal.timeout(110_000), cache: "no-store" },
+        signal: AbortSignal.timeout(75_000), cache: "no-store" },
     );
-    if (!res.ok) throw new GeminiRequestError(res.status, model);
+    if (!res.ok) throw new AiRequestError(res.status, model);
     const data = await res.json();
     const text: string | undefined = data?.candidates?.[0]?.content?.parts?.filter((p: { thought?: boolean }) => !p.thought).map((p: {text?: string}) => p.text ?? "").join("");
-    if (!text) throw new GeminiRequestError(422, model);
-    try { return JSON.parse(text) as T; } catch { throw new GeminiRequestError(422, model); }
+    if (!text) throw new AiRequestError(422, model);
+    try { return JSON.parse(text) as T; } catch { throw new AiRequestError(422, model); }
   } catch (err) {
-    const failure = err instanceof GeminiRequestError ? err : new GeminiRequestError(err instanceof Error && /TimeoutError|AbortError/.test(err.name) ? 504 : 502, model);
+    const failure = err instanceof AiRequestError ? err : new AiRequestError(err instanceof Error && /TimeoutError|AbortError/.test(err.name) ? 504 : 502, model);
     console.warn("[gemini] request failed", { model, status: failure.status, elapsedMs: Date.now() - started });
     throw failure;
   }
 }
 
-export async function callGeminiRaw<T = RawAiQuestion>(prompt: string, temperature: number, schema: object = RESPONSE_SCHEMA): Promise<T> {
+async function callGemini<T>(prompt: string, temperature: number, schema: object): Promise<T> {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
-  if (!apiKey) throw new GeminiRequestError(401, "unset");
+  if (!apiKey) throw new AiRequestError(401, "unset");
   const primary = process.env.GEMINI_MODEL?.trim() || DEFAULT_MODEL;
   try { return await requestGemini<T>(apiKey, primary, prompt, temperature, schema); }
   catch (err) {
-    if (!(err instanceof GeminiRequestError) || ![404, 429, 500, 502, 503, 504].includes(err.status)) throw err;
+    if (!(err instanceof AiRequestError) || ![404, 429, 500, 502, 503, 504].includes(err.status)) throw err;
     const fallback = process.env.GEMINI_FALLBACK_MODEL?.trim() || await discoverFallback(apiKey).catch(() => undefined);
     if (!fallback || fallback === primary) throw err;
     console.info("[gemini] switching model", { primary, fallback, status: err.status });
     return requestGemini<T>(apiKey, fallback, prompt, temperature, schema);
   }
+}
+
+type JsonSchema = { type: string; properties?: Record<string, JsonSchema>; items?: JsonSchema; required?: string[]; enum?: string[]; description?: string; additionalProperties?: boolean };
+
+function toGroqSchema(schema: JsonSchema): JsonSchema {
+  const out: JsonSchema = { type: schema.type.toLowerCase() };
+  if (schema.description) out.description = schema.description;
+  if (schema.enum) out.enum = schema.enum;
+  if (schema.properties) {
+    out.properties = Object.fromEntries(Object.entries(schema.properties).map(([key, value]) => [key, toGroqSchema(value)]));
+    out.required = Object.keys(out.properties);
+    out.additionalProperties = false;
+  }
+  if (schema.items) out.items = toGroqSchema(schema.items);
+  return out;
+}
+
+function matchesSchema(value: unknown, schema: JsonSchema): boolean {
+  if (schema.enum && !schema.enum.includes(value as string)) return false;
+  switch (schema.type.toLowerCase()) {
+    case "object": {
+      if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+      const obj = value as Record<string, unknown>;
+      return (schema.required ?? []).every(k => Object.prototype.hasOwnProperty.call(obj, k)) &&
+        Object.entries(schema.properties ?? {}).every(([k, v]) => !(k in obj) || matchesSchema(obj[k], v));
+    }
+    case "array": return Array.isArray(value) && value.every(v => !schema.items || matchesSchema(v, schema.items));
+    case "integer": return typeof value === "number" && Number.isInteger(value);
+    case "number": return typeof value === "number" && Number.isFinite(value);
+    case "string": return typeof value === "string";
+    case "boolean": return typeof value === "boolean";
+    default: return false;
+  }
+}
+
+async function requestGroq<T>(apiKey: string, model: string, prompt: string, temperature: number, schema: object): Promise<T> {
+  const started = Date.now();
+  try {
+    const jsonSchema = toGroqSchema(schema as JsonSchema);
+    const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+      method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
+      body: JSON.stringify({ model, messages: [{role: "system", content: "Return only the requested JSON object. Follow the supplied JSON schema."}, {role: "user", content: prompt}], temperature: Math.min(temperature, 0.7), max_completion_tokens: 8192, response_format: {type: "json_schema", json_schema: {name: "english_item_studio", strict: true, schema: jsonSchema}} }),
+      signal: AbortSignal.timeout(40_000), cache: "no-store",
+    });
+    if (!res.ok) throw new AiRequestError(res.status, model, "groq");
+    const data = await res.json();
+    const text = data?.choices?.[0]?.message?.content;
+    if (typeof text !== "string" || !text || data?.choices?.[0]?.finish_reason === "length") throw new AiRequestError(422, model, "groq");
+    let value: unknown;
+    try { value = JSON.parse(text); } catch { throw new AiRequestError(422, model, "groq"); }
+    if (!matchesSchema(value, jsonSchema)) throw new AiRequestError(422, model, "groq");
+    if (schema === RESPONSE_SCHEMA) {
+      const q = value as RawAiQuestion;
+      if (!q.instruction.trim() || !q.passage.trim() || !((q.choices.length === 5 && q.answer >= 0 && q.answer <= 4) || (q.choices.length === 0 && q.answer === -1))) throw new AiRequestError(422, model, "groq");
+    }
+    console.info("[groq] request succeeded", {model, elapsedMs: Date.now() - started});
+    return value as T;
+  } catch (err) {
+    const failure = err instanceof AiRequestError ? err : new AiRequestError(err instanceof Error && /TimeoutError|AbortError/.test(err.name) ? 504 : 502, model, "groq");
+    console.warn("[groq] request failed", {model, status: failure.status, elapsedMs: Date.now() - started});
+    throw failure;
+  }
+}
+
+// Keep the original exported name so all existing routes continue to work.
+export async function callGeminiRaw<T = RawAiQuestion>(prompt: string, temperature: number, schema: object = RESPONSE_SCHEMA): Promise<T> {
+  const groqKey = process.env.GROQ_API_KEY?.trim();
+  let failure: unknown;
+  if (groqKey) {
+    const models = [...new Set([process.env.GROQ_MODEL?.trim() || "openai/gpt-oss-120b", "openai/gpt-oss-20b"])];
+    for (const model of models) {
+      try { return await requestGroq<T>(groqKey, model, prompt, temperature, schema); }
+      catch (err) {
+        failure = err;
+        if (err instanceof AiRequestError && [401, 403].includes(err.status)) break;
+      }
+    }
+  }
+  if (process.env.GEMINI_API_KEY?.trim()) {
+    console.info("[ai] switching to Gemini");
+    return callGemini<T>(prompt, temperature, schema);
+  }
+  throw failure ?? new AiRequestError(401, "unset", "none");
 }
 
 function buildValidatedQuestion(
