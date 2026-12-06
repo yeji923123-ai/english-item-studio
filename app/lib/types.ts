@@ -223,6 +223,7 @@ export interface GenerateSettings {
 }
 
 export interface TransformSettings {
+  previousVariants?: {instruction:string; passage:string; choices:string[]; modelAnswer?:string}[];
   sourceText: string;
   area: Area;
   difficulty?: Difficulty;

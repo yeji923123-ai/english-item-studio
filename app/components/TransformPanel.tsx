@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import { SectionTitle, Select, type SelectOption } from "./FormControls";
 import {
   AREA_LABELS,
@@ -11,7 +12,11 @@ import {
   type Difficulty,
 } from "../lib/types";
 
+export type TransformPlan = { area: Area; categoryKey: string; subType: string; grammarTargets: string[]; difficulty: Difficulty | ""; count: number };
+
 interface TransformPanelProps {
+  plans: TransformPlan[];
+  onPlansChange: (plans: TransformPlan[]) => void;
   sourceText: string;
   area: Area | "";
   categoryKey: string;
@@ -25,11 +30,12 @@ interface TransformPanelProps {
   onSubTypeChange: (subType: string) => void;
   onGrammarTargetsChange: (targets: string[]) => void;
   onDifficultyChange: (difficulty: Difficulty | "") => void;
-  onTransform: () => void;
+  onTransform: (count: number) => void;
 }
 
 export default function TransformPanel(props: TransformPanelProps) {
   const {
+    plans, onPlansChange,
     sourceText,
     area,
     categoryKey,
@@ -56,6 +62,8 @@ export default function TransformPanel(props: TransformPanelProps) {
     label: `${c.key}. ${c.label}`,
   }));
 
+  const [count, setCount] = useState(1);
+  const total = plans.reduce((n, p) => n + p.count, 0);
   const missing: string[] = [];
   if (!sourceText.trim()) missing.push("원본 문항");
   if (!area) missing.push("영역");
@@ -63,6 +71,12 @@ export default function TransformPanel(props: TransformPanelProps) {
   if (hasSubTypes && !subType) missing.push("세부 유형");
   if (isGrammar && grammarTargets.length === 0) missing.push("문법 타깃");
 
+  const canAdd = !!area && !!categoryKey && (!hasSubTypes || !!subType) && (!isGrammar || grammarTargets.length > 0) && total + count <= 10;
+  const addPlan = () => {
+    if (!canAdd || !area) return;
+    onPlansChange([...plans, {area, categoryKey, subType, grammarTargets: [...grammarTargets], difficulty, count}]);
+    setCount(1);
+  };
   const toggleGrammarTarget = (target: string) => {
     if (grammarTargets.includes(target)) {
       onGrammarTargetsChange(grammarTargets.filter((t) => t !== target));
@@ -206,18 +220,29 @@ export default function TransformPanel(props: TransformPanelProps) {
             선택하지 않으면 표준(중) 난이도로 변형합니다.
           </p>
         </section>
+        <section>
+          <SectionTitle step={isGrammar || hasSubTypes ? 6 : 5}>출제 문항 수 및 유형 추가</SectionTitle>
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="text-sm">현재 유형 문항 수 <select className="ml-2 rounded-lg border p-2" value={count} onChange={e=>setCount(Number(e.target.value))}>{[1,2,3,4,5,6,7,8,9,10].map(n=><option key={n} value={n}>{n}문항</option>)}</select></label>
+            <button type="button" disabled={!canAdd || loading} onClick={addPlan} className="rounded-lg border border-teal-600 px-3 py-2 text-sm font-bold text-teal-700 disabled:opacity-40">+ 유형 추가</button>
+          </div>
+          <p className="mt-2 text-xs text-slate-500">유형을 추가한 후 다른 유형을 선택해 출제 목록을 구성하세요. 한 번에 최대 10문항입니다.</p>
+          {plans.length>0 && <div className="mt-3 space-y-2">{plans.map((p,i)=><div key={i} className="flex items-center gap-2 rounded-lg bg-teal-50 p-3 text-sm"><span className="flex-1">{AREA_LABELS[p.area]} · {CATEGORIES[p.area].find(c=>c.key===p.categoryKey)?.label} {p.subType} {p.grammarTargets.join(', ')} · {p.count}문항</span><button type="button" disabled={loading} className="text-slate-600 underline" onClick={()=>onPlansChange(plans.filter((_,j)=>i!==j))}>삭제</button></div>)}</div>}
+          <p className="mt-3 font-bold text-teal-800">총 {plans.length ? total : count}문항 출제 예정</p>
+          {plans.length>0 && <p className="text-xs text-slate-500">출제 목록에 추가된 유형만 생성합니다.</p>}
+        </section>
       </div>
 
       {/* ── 변형 생성 버튼 ── */}
       <div className="border-t border-slate-200 bg-white px-6 py-5">
-        {missing.length > 0 && (
+        {(plans.length ? !sourceText.trim() : missing.length > 0) && (
           <p className="mb-2.5 text-center text-xs text-amber-600">
-            ⚠ 아직 입력·선택하지 않은 항목: {missing.join(", ")}
+            ⚠ 아직 입력·선택하지 않은 항목: {plans.length ? "원본 문항" : missing.join(", ")}
           </p>
         )}
         <button
-          onClick={onTransform}
-          disabled={loading || missing.length > 0}
+          onClick={()=>onTransform(count)}
+          disabled={loading || (plans.length ? !sourceText.trim() : missing.length > 0)}
           className="flex w-full items-center justify-center gap-2 rounded-xl bg-teal-600 py-3.5 text-[15px] font-bold text-white shadow-md shadow-teal-600/20 transition hover:bg-teal-700 active:scale-[0.99] disabled:cursor-not-allowed disabled:bg-teal-300 disabled:shadow-none"
         >
           {loading ? (
@@ -226,7 +251,7 @@ export default function TransformPanel(props: TransformPanelProps) {
               변형문제 생성 중...
             </>
           ) : (
-            <>🔄 변형문제 생성하기</>
+            <>🔄 변형문제 {plans.length ? total : count}문항 생성하기</>
           )}
         </button>
       </div>

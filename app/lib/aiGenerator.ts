@@ -203,6 +203,7 @@ ${formatGuide(s)}
 6. vocabulary에는 지문의 주요 어휘 6~10개를 "word 뜻, word 뜻" 형식으로 쓴다.
 7. 선택형 문항이면 modelAnswer, scoringCriteria는 빈 문자열로 둔다.
 
+${s.previousVariants?.length ? `[이미 생성한 동일 유형 문항 — 중복 금지]\n${JSON.stringify(s.previousVariants)}\n위 문항과 다른 평가 포인트, 발문 또는 선지를 사용하여 실질적으로 다른 문항을 생성한다.` : ""}
 [원본 문항 / 지문]
 ${s.sourceText.trim()}`;
 }

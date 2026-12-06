@@ -2,7 +2,7 @@
 
 import { useRef, useState } from "react";
 import SettingsPanel from "./SettingsPanel";
-import TransformPanel from "./TransformPanel";
+import TransformPanel, { type TransformPlan } from "./TransformPanel";
 import PreviewPanel from "./PreviewPanel";
 import { generateQuestion, generateQuestionSet, transformQuestion } from "../lib/mockData";
 import {
@@ -118,6 +118,11 @@ export default function ExamBuilder({initialMode, initialQuestion, onReview, onS
   const [customTopic, setCustomTopic] = useState("");
 
   /* ── 변형문제 생성 state (기본값은 항상 공란) ── */
+  const [plans,setPlans] = useState<TransformPlan[]>([]);
+  const [batch,setBatch] = useState<TransformSettings[]>([]);
+  const [batchResults,setBatchResults] = useState<{index:number;question:Question}[]>([]);
+  const [batchErrors,setBatchErrors] = useState<{index:number;message:string}[]>([]);
+  const [batchProgress,setBatchProgress] = useState(0);
   const [tSourceText, setTSourceText] = useState("");
   const [tArea, setTArea] = useState<Area | "">("");
   const [tCategoryKey, setTCategoryKey] = useState("");
@@ -194,6 +199,7 @@ export default function ExamBuilder({initialMode, initialQuestion, onReview, onS
   };
 
   const resetTransformSelections = () => {
+    setPlans([]);
     setTSourceText("");
     setTArea("");
     setTCategoryKey("");
@@ -215,6 +221,7 @@ export default function ExamBuilder({initialMode, initialQuestion, onReview, onS
 
   /* ── 문항 생성 실행 ── */
   const runGenerate = async (settings: GenerateSettings) => {
+    setBatch([]);
     setRequested(settings);
     setRequestedTransform(null);
     setQuestion(null);
@@ -254,9 +261,10 @@ export default function ExamBuilder({initialMode, initialQuestion, onReview, onS
     });
   };
 
-  /* ── 변형문제 생성 실행 ── */
-  const runTransform = async (settings: TransformSettings) => {
-    setRequestedTransform(settings);
+  /* 변형문제: 순차 호출로 무료 API 동시 요청 부담을 줄이고 성공 결과를 보존 */
+  const runTransform = async (settings: TransformSettings[], retryIndices?: number[]) => {
+    setBatch(settings);
+    setRequestedTransform(settings[0]);
     setRequested(null);
     setQuestion(null);
     setSetQuestions([]);
@@ -264,34 +272,37 @@ export default function ExamBuilder({initialMode, initialQuestion, onReview, onS
     setNotice(null);
     setStep("result");
     setLoading(true);
+    const indices = retryIndices ?? settings.map((_,i)=>i);
+    const results = retryIndices ? [...batchResults] : [];
+    const errors: {index:number;message:string}[] = [];
+    setBatchResults([...results]);
+    setBatchErrors([]);
+    setBatchProgress(results.length);
     try {
-      const { question: q, notice: n } = await transformQuestion(settings);
-      setQuestion(q);
-      setNotice(n ?? null);
-      showToast(
-        q.source === "ai"
-          ? "🔄 선택한 유형으로 변형문제가 생성되었습니다!"
-          : "선택하신 유형 형식에 맞게 기본 틀을 생성했습니다.",
-      );
-    } catch (err) {
-      setNotice(err instanceof Error ? err.message : "변형문제 생성에 실패했습니다.");
-    } finally {
-      setLoading(false);
-    }
+      for (const index of indices) {
+        try {
+          const prior = results.filter(r=>settings[r.index].area===settings[index].area && settings[r.index].categoryKey===settings[index].categoryKey && settings[r.index].subType===settings[index].subType).map(r=>({instruction:r.question.instruction, passage:r.question.passage, choices:r.question.choices, modelAnswer:r.question.modelAnswer}));
+          const {question:q} = await transformQuestion({...settings[index], previousVariants:prior});
+          results.push({index,question:q});
+          setBatchResults([...results].sort((a,b)=>a.index-b.index));
+        } catch(err) {
+          errors.push({index,message:err instanceof Error ? err.message : "변형문제 생성에 실패했습니다."});
+          setBatchErrors([...errors]);
+          // 한도/장애 시 남은 요청을 연속 호출하지 않음
+          for (const rest of indices.slice(indices.indexOf(index)+1)) errors.push({index:rest,message:"이전 요청 실패로 미실행"});
+          setBatchErrors([...errors]);
+          break;
+        } finally {setBatchProgress(results.length);}
+      }
+      showToast(`${results.length}/${settings.length}문항 생성 완료`);
+    } finally {setLoading(false);}
   };
 
-  const handleTransform = () => {
-    if (!tSourceText.trim() || !tArea || !tCategoryKey) return;
-    const cat = findCategory(tArea, tCategoryKey);
-    runTransform({
-      sourceText: tSourceText.trim(),
-      area: tArea,
-      difficulty: tDifficulty || undefined,
-      categoryKey: tCategoryKey,
-      categoryLabel: cat.label,
-      subType: tSubType,
-      grammarTargets: tGrammarTargets,
-    });
+  const handleTransform = (count:number) => {
+    if (!tSourceText.trim()) return;
+    const selected = plans.length ? plans : tArea && tCategoryKey ? [{area:tArea,categoryKey:tCategoryKey,subType:tSubType,grammarTargets:tGrammarTargets,difficulty:tDifficulty,count}] : [];
+    const settings: TransformSettings[] = selected.flatMap(p=>Array.from({length:p.count},()=>({sourceText:tSourceText.trim(),area:p.area,categoryKey:p.categoryKey,categoryLabel:findCategory(p.area,p.categoryKey).label,subType:p.subType,grammarTargets:p.grammarTargets,difficulty:p.difficulty || undefined})));
+    if(settings.length && settings.length<=10) void runTransform(settings);
   };
 
   /** 같은 지문으로 내신 대비 3종 세트 생성 */
@@ -315,7 +326,7 @@ export default function ExamBuilder({initialMode, initialQuestion, onReview, onS
   /** 결과 화면: 같은 조건으로 다시 생성/변형 */
   const handleRegenerate = () => {
     if (mode === "transform" && requestedTransform) {
-      runTransform(requestedTransform);
+      void runTransform(batch.length ? batch : [requestedTransform]);
     } else if (mode === "generate" && requested) {
       runGenerate(requested);
     }
@@ -324,7 +335,7 @@ export default function ExamBuilder({initialMode, initialQuestion, onReview, onS
   /** 결과 화면 → 카테고리 선택 화면으로 돌아가기 (카테고리는 공란으로 초기화) */
   const handleBackToSelect = () => {
     if (mode === "transform") {
-      resetTransformSelections();
+      // 원문과 출제 목록을 유지하여 수정 후 재출제 가능
     } else {
       resetSelections();
     }
@@ -416,6 +427,8 @@ export default function ExamBuilder({initialMode, initialQuestion, onReview, onS
                 />
               ) : (
                 <TransformPanel
+                  plans={plans}
+                  onPlansChange={setPlans}
                   sourceText={tSourceText}
                   area={tArea}
                   categoryKey={tCategoryKey}
@@ -452,14 +465,14 @@ export default function ExamBuilder({initialMode, initialQuestion, onReview, onS
       {step === "result" && (
         /* ── 화면 3: 문항 결과 ── */
         <div className="flex min-h-0 flex-1 flex-col print:block">
-          <SelectedCategoryBar
+          {!(mode==="transform" && batch.length>0) && <SelectedCategoryBar
             mode={mode}
             generateSettings={requested}
             transformSettings={requestedTransform}
             loading={loading}
             onBack={handleBackToSelect}
             onRegenerate={handleRegenerate}
-          />
+          />}
           <section className="py-5 print:p-0">
             {notice && (
               <div className="mx-auto mb-4 w-full max-w-[840px] rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900 print:hidden">
@@ -467,7 +480,17 @@ export default function ExamBuilder({initialMode, initialQuestion, onReview, onS
               </div>
             )}
 
-            {(!notice || question || loading) && <PreviewPanel
+            {mode==="transform" && batch.length>0 && <section className="mx-auto max-w-[840px] space-y-5">
+              <div className="rounded-2xl border border-slate-200 bg-white p-5 print:hidden">
+                <div className="flex flex-wrap items-center gap-2"><button disabled={loading} onClick={handleBackToSelect} className="rounded-lg border px-3 py-2 text-sm disabled:opacity-40">← 출제 조건 수정</button><b className="text-teal-800">{batchProgress} / {batch.length}문항 생성 {loading ? "중" : batchErrors.length ? "중단" : "완료"}</b></div>
+                <progress className="mt-3 h-2 w-full accent-teal-700" value={batchProgress} max={batch.length}/>
+                {loading && <p role="status" className="mt-2 text-sm text-slate-500">문항을 순차 생성하고 있습니다.</p>}
+                {!loading && batchErrors.length>0 && <div className="mt-3 text-sm text-amber-800">{batchErrors.map(e=><p key={e.index}>{e.index+1}번: {e.message}</p>)}<button className="mt-2 rounded-lg border px-3 py-2" onClick={()=>void runTransform(batch,batchErrors.map(e=>e.index))}>실패·미실행 문항만 다시 생성</button></div>}
+                {!loading && batchResults.length>0 && onSave && <button className="mt-3 rounded-lg bg-teal-700 px-3 py-2 text-sm text-white" onClick={()=>{const count=batchResults.filter(r=>onSave(r.question)).length;showToast(`${count}/${batchResults.length}문항 저장 완료`)}}>생성 문항 전체 저장</button>}
+              </div>
+              {!loading && batchResults.map(r=><PreviewPanel key={r.question.id} question={r.question} questionNumber={r.index+1} loading={false} requested={null} onChange={q=>setBatchResults(prev=>prev.map(x=>x.index===r.index?{...x,question:q}:x))} onToast={showToast} onSave={q=>{if(onSave?.(q))showToast("문항을 저장했습니다.")}} onReview={onReview} onPaper={onPaper}/>)}
+            </section>}
+            {!(mode==="transform" && batch.length>0) && (!notice || question || loading) && <PreviewPanel
               key={question?.id ?? "empty"}
               question={question}
               loading={loading}
