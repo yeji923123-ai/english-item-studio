@@ -1,0 +1,775 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import StudioIcon from "./StudioIcon";
+import EditableText from "./EditableText";
+import VocabCheckPanel, { renderHighlighted } from "./VocabCheckPanel";
+import {
+  AREA_LABELS,
+  CHOICE_MARKS,
+  DIFFICULTY_LABELS,
+  LEVEL_LABELS,
+  type GenerateSettings,
+  type Level,
+  type Question,
+  type VocabGloss,
+} from "../lib/types";
+
+interface PreviewPanelProps {
+  question: Question | null;
+  loading: boolean;
+  requested: GenerateSettings | null;
+  onChange: (q: Question) => void;
+  onToast: (msg: string) => void;
+  /** 문항 번호 (3종 세트에서 1, 2, 3번 표시용; 기본 1) */
+  questionNumber?: number;
+  /** 지문 1개로 내신 3종 세트 생성 콜백 (주 문항에만 전달) */
+  onGenerateSet?: () => void;
+  generatingSet?: boolean;
+  onSave?: (q:Question)=>void;
+  onReview?: (q:Question)=>void;
+  onPaper?: (q:Question)=>void;
+}
+
+/* ------------------------------------------------------------------ */
+/* 한글(HWP) 붙여넣기용 HTML 생성                                        */
+/* ------------------------------------------------------------------ */
+const escapeHtml = (s: string) =>
+  s
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/\n/g, "<br>");
+
+const cleanAchievementDesc = (s: string) => s.replace(/\s*\(연계 후보 · 교육과정 p\.\d+\)\s*$/u, "");
+
+const stripMark = (s: string) => s.replace(/^[①②③④⑤]\s*/, "");
+
+function buildHwpHtml(q: Question, includeAnswer: boolean) {
+  const font = "font-family:'함초롬바탕','바탕',Batang,serif;font-size:10pt;line-height:165%;";
+  const passageLabel = q.area === "listening" ? "<b>[Listening Script]</b><br>" : "";
+
+  const boxHtml = q.boxContent
+    ? `<table border="1" cellspacing="0" cellpadding="8" style="border-collapse:collapse;width:100%;border:1px solid #444;background-color:#f9f9f9;margin-bottom:10pt;">` +
+      `<tr><td style="${font}">${escapeHtml(q.boxContent)}</td></tr></table>`
+    : "";
+
+  const choices =
+    q.format === "constructed"
+      ? `<p style="${font}">답: ______________________________________________</p>`
+      : q.choices
+          .map((c, i) => `<p style="${font}margin:0 0 4pt 12pt;">${CHOICE_MARKS[i]} ${escapeHtml(stripMark(c))}</p>`)
+          .join("");
+
+  const answerBody =
+    q.format === "constructed"
+      ? `<p style="${font}"><b>[모범 답안]</b><br>${escapeHtml(q.modelAnswer ?? "")}</p>` +
+        `<p style="${font}"><b>[채점 기준]</b><br>${escapeHtml(q.scoringCriteria ?? "")}</p>`
+      : `<p style="${font}"><b>[정답]</b> ${CHOICE_MARKS[q.answer]}</p>`;
+
+  const answer = includeAnswer
+    ? `<div style="margin-top:14pt;padding-top:10pt;border-top:1px dashed #888;">` +
+      `<p style="${font}"><b>[2022 개정 성취기준 연계 후보]</b> ${escapeHtml(q.achievementStandard)} ${escapeHtml(cleanAchievementDesc(q.achievementDesc))}</p>` +
+      answerBody +
+      `<p style="${font}"><b>[해설]</b><br>${escapeHtml(q.explanation)}</p>` +
+      (q.vocabulary ? `<p style="${font}"><b>[어휘]</b> ${escapeHtml(q.vocabulary)}</p>` : "") +
+      `</div>`
+    : "";
+
+  return (
+    `<html><head><meta charset="utf-8"></head><body>` +
+    `<p style="${font}"><b>1. ${escapeHtml(q.instruction)}</b></p>` +
+    boxHtml +
+    `<table border="1" cellspacing="0" cellpadding="8" style="border-collapse:collapse;width:100%;border:1px solid #000;margin-bottom:10pt;">` +
+    `<tr><td style="${font}">${passageLabel}${escapeHtml(q.passage)}</td></tr></table>` +
+    choices +
+    answer +
+    `</body></html>`
+  );
+}
+
+function buildPlainText(q: Question, includeAnswer: boolean) {
+  const lines: string[] = [
+    `1. ${q.instruction}`,
+    "",
+  ];
+
+  if (q.boxContent) {
+    lines.push("[제시문/박스]", q.boxContent, "");
+  }
+
+  lines.push(
+    q.area === "listening" ? `[Listening Script]\n${q.passage}` : q.passage,
+    "",
+    ...(q.format === "constructed"
+      ? ["답: ______________________________"]
+      : q.choices.map((c, i) => `${CHOICE_MARKS[i]} ${stripMark(c)}`))
+  );
+
+  if (includeAnswer) {
+    lines.push(
+      "",
+      `[2022 개정 성취기준 연계 후보] ${q.achievementStandard} ${cleanAchievementDesc(q.achievementDesc)}`,
+      ...(q.format === "constructed"
+        ? [`[모범 답안] ${q.modelAnswer ?? ""}`, "", "[채점 기준]", q.scoringCriteria ?? ""]
+        : [`[정답] ${CHOICE_MARKS[q.answer]}`]),
+      "",
+      `[해설]`,
+      q.explanation
+    );
+    if (q.vocabulary) {
+      lines.push("", `[어휘] ${q.vocabulary}`);
+    }
+  }
+
+  return lines.join("\n");
+}
+
+/* ------------------------------------------------------------------ */
+/* Web Speech API (TTS)                                                */
+/* ------------------------------------------------------------------ */
+const FEMALE_RE = /female|woman|samantha|zira|aria|jenny|susan|karen|victoria|libby|sonia|google us english/i;
+const MALE_RE = /\bmale|\bman\b|david|mark|guy|daniel|alex|fred|ryan|george|google uk english male/i;
+
+function pickVoices() {
+  if (typeof window === "undefined" || !("speechSynthesis" in window)) {
+    return { female: null, male: null };
+  }
+  const voices = window.speechSynthesis
+    .getVoices()
+    .filter((v) => v.lang.toLowerCase().startsWith("en"));
+  const us = voices.filter((v) => v.lang.toLowerCase().includes("us"));
+  const pool = us.length ? us : voices;
+  const female = pool.find((v) => FEMALE_RE.test(v.name)) ?? pool[0] ?? null;
+  const male = pool.find((v) => MALE_RE.test(v.name) && v !== female) ?? pool[1] ?? female;
+  return { female, male };
+}
+
+/* ------------------------------------------------------------------ */
+/* PreviewPanel                                                        */
+/* ------------------------------------------------------------------ */
+
+export default function PreviewPanel({
+  question,
+  loading,
+  onChange,
+  onToast,
+  questionNumber = 1,
+  onGenerateSet,
+  generatingSet = false,
+  onSave, onReview, onPaper,
+}: PreviewPanelProps) {
+  const [speaking, setSpeaking] = useState(false);
+  const [showAnswer, setShowAnswer] = useState(true);
+
+  /* ── 출제자 모드 / 학생 응시 모드 ── */
+  const [studentMode, setStudentMode] = useState(false);
+  const [selectedChoice, setSelectedChoice] = useState<number | null>(null);
+  const [studentText, setStudentText] = useState("");
+  const [graded, setGraded] = useState(false);
+
+  /* ── 어휘 수준 점검 ── */
+  const [vocabLevel, setVocabLevel] = useState<Level>(question?.level ?? "elementary");
+  const [glosses, setGlosses] = useState<VocabGloss[]>([]);
+  const [ignoredWords, setIgnoredWords] = useState<Set<string>>(() => new Set());
+
+  // 보이스 사전 로드 및 언마운트 정리
+  useEffect(() => {
+    if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
+    window.speechSynthesis.getVoices();
+    const noop = () => {};
+    window.speechSynthesis.addEventListener("voiceschanged", noop);
+    return () => {
+      window.speechSynthesis.removeEventListener("voiceschanged", noop);
+      window.speechSynthesis.cancel();
+    };
+  }, []);
+
+  if (loading) return <LoadingCard />;
+  if (!question) return <EmptyCard />;
+
+  const q = question;
+  const update = (patch: Partial<Question>) => { if(patch.passage!==undefined && patch.passage!==q.passage)setGlosses([]); onChange({ ...q, ...patch }); };
+  const answerVisible = studentMode ? graded : showAnswer;
+
+  const glossMap = new Map(glosses.map((g) => [g.word, g]));
+  const extraSet = new Set(glosses.map((g) => g.word));
+
+  const switchMode = (toStudent: boolean) => {
+    setStudentMode(toStudent);
+    setSelectedChoice(null);
+    setStudentText("");
+    setGraded(false);
+  };
+
+  const handleAddAnnotations = (annotations: string[]) => {
+    const existing = new Set(q.passage.split("\n").map((l) => l.trim()));
+    const fresh = annotations.filter((a) => a && !existing.has(a.trim()));
+    if (fresh.length === 0) {
+      onToast("이미 지문에 같은 주석이 추가되어 있습니다.");
+      return;
+    }
+    const separator = q.passage.trimEnd().split("\n").some((l) => /^\s*\*/.test(l)) ? "\n" : "\n\n";
+    update({ passage: `${q.passage.trimEnd()}${separator}${fresh.join("\n")}` });
+    onToast(`📝 주석 ${fresh.length}개를 지문 아래에 추가했습니다.`);
+  };
+
+  const handleSpeak = () => {
+    if (!("speechSynthesis" in window)) {
+      onToast("이 브라우저는 음성 합성(TTS)을 지원하지 않습니다. Chrome 또는 Edge 브라우저를 사용해 주세요.");
+      return;
+    }
+    const synth = window.speechSynthesis;
+    if (speaking) {
+      synth.cancel();
+      setSpeaking(false);
+      return;
+    }
+    synth.cancel();
+
+    const { female, male } = pickVoices();
+    const lines = q.passage.split("\n").map((l) => l.trim()).filter(Boolean);
+    const utterances = lines.map((line) => {
+      const m = line.match(/^(M|W|Man|Woman|Boy|Girl|A|B)\s*:\s*(.*)$/i);
+      const speaker = m?.[1].toUpperCase();
+      const text = m ? m[2] : line;
+      const u = new SpeechSynthesisUtterance(text);
+      u.lang = "en-US";
+      u.rate = q.level === "elementary" ? 0.85 : 0.95;
+      const isMale = speaker === "M" || speaker === "MAN" || speaker === "BOY" || speaker === "A";
+      const voice = isMale ? male : female;
+      if (voice) u.voice = voice;
+      u.pitch = isMale ? 0.9 : 1.1;
+      return u;
+    });
+
+    if (!utterances.length) return;
+    const last = utterances[utterances.length - 1];
+    last.onend = () => setSpeaking(false);
+    last.onerror = () => setSpeaking(false);
+    utterances.forEach((u) => synth.speak(u));
+    setSpeaking(true);
+  };
+
+  const handleCopyHwp = async () => {
+    const html = buildHwpHtml(q, answerVisible);
+    const text = buildPlainText(q, answerVisible);
+    try {
+      if (typeof ClipboardItem !== "undefined" && navigator.clipboard?.write) {
+        await navigator.clipboard.write([
+          new ClipboardItem({
+            "text/html": new Blob([html], { type: "text/html" }),
+            "text/plain": new Blob([text], { type: "text/plain" }),
+          }),
+        ]);
+      } else {
+        await navigator.clipboard.writeText(text);
+      }
+      onToast("📋 한글(HWP) 서식으로 복사되었습니다! 한글 문서에 Ctrl+V로 붙여넣으세요.");
+    } catch {
+      onToast("클립보드 복사에 실패했습니다. 브라우저 권한을 확인해 주세요.");
+    }
+  };
+
+  const isGrammar = q.categoryKey === "D" && q.area === "reading";
+
+  return (
+    <div className="mx-auto w-full max-w-[840px]">
+      {/* 상단 메타데이터 배지 툴바 */}
+      <div className="mb-4 flex flex-wrap items-center gap-2 print:hidden">
+        <span className="rounded-full bg-teal-100 px-3 py-1 text-xs font-bold text-teal-700">
+          {AREA_LABELS[q.area]}
+        </span>
+        <span className="rounded-full bg-slate-200 px-3 py-1 text-xs font-semibold text-slate-700">
+          {LEVEL_LABELS[q.level]}
+        </span>
+        <span className="rounded-full bg-orange-50 px-3 py-1 text-xs font-semibold text-orange-700 border border-orange-200">
+          난이도 {DIFFICULTY_LABELS[q.difficulty]}
+        </span>
+        <span
+          className={`rounded-full px-3 py-1 text-xs font-semibold border ${
+            q.source === "ai"
+              ? "bg-teal-50 text-teal-700 border-teal-200"
+              : "bg-amber-50 text-amber-700 border-amber-200"
+          }`}
+        >
+          {q.source === "ai" ? "🤖 AI 신규 출제" : "📦 내장 예시 템플릿"}
+        </span>
+        <span className="rounded-full bg-slate-200 px-3 py-1 text-xs font-semibold text-slate-700">
+          {q.categoryLabel}
+        </span>
+        {q.subType && (
+          <span className="rounded-full bg-teal-50 px-3 py-1 text-xs font-semibold text-teal-700 border border-teal-200">
+            {q.subType}
+          </span>
+        )}
+        {isGrammar && q.grammarTargets?.length > 0 && (
+          <span className="rounded-full bg-purple-50 px-3 py-1 text-xs font-semibold text-purple-700 border border-purple-200">
+            문법: {q.grammarTargets.join(", ")}
+          </span>
+        )}
+        <span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700 border border-emerald-200">
+          주제: {q.topic}
+        </span>
+        <div className="ml-auto flex flex-wrap items-center gap-3">
+          {!studentMode && (
+            <label className="flex cursor-pointer select-none items-center gap-2 text-xs font-medium text-slate-600">
+              <input
+                type="checkbox"
+                checked={showAnswer}
+                onChange={(e) => setShowAnswer(e.target.checked)}
+                className="h-4 w-4 accent-teal-600"
+              />
+              정답·해설 표시 (교사용)
+            </label>
+          )}
+          <div role="tablist" aria-label="시험지 모드 전환" className="inline-flex rounded-xl bg-slate-200/80 p-1">
+            <button
+              role="tab"
+              aria-selected={!studentMode}
+              onClick={() => switchMode(false)}
+              className={`rounded-lg px-3 py-1 text-xs font-bold transition ${
+                !studentMode ? "bg-white text-slate-900 shadow-sm" : "text-slate-600 hover:text-slate-900"
+              }`}
+            >
+              ✏️ 출제자 모드
+            </button>
+            <button
+              role="tab"
+              aria-selected={studentMode}
+              onClick={() => switchMode(true)}
+              className={`rounded-lg px-3 py-1 text-xs font-bold transition ${
+                studentMode ? "bg-teal-600 text-white shadow-sm" : "text-slate-600 hover:text-slate-900"
+              }`}
+            >
+              📝 학생 응시 모드
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* 2022 개정 성취기준 연계 후보 표시 배너 */}
+      <div className="mb-4 flex items-center justify-between rounded-xl border border-teal-200 bg-teal-50/80 px-4 py-2.5 text-xs text-teal-950 print:hidden">
+        <div className="flex items-center gap-2">
+          <span className="rounded-md bg-teal-600 px-2 py-0.5 font-bold text-white text-[11px]">
+            2022 개정 성취기준 연계 후보
+          </span>
+          <span className="font-mono font-bold text-teal-900">{q.achievementStandard}</span>
+          <span className="text-teal-800">{cleanAchievementDesc(q.achievementDesc)}</span>
+        </div>
+      </div>
+
+      {/* 실제 시험지 카드 */}
+      <article className="exam-paper rounded-2xl border border-slate-300 bg-white px-10 py-9 shadow-[0_4px_24px_rgba(15,23,42,0.06)] print:rounded-none print:border-0 print:p-0 print:shadow-none">
+        <header className="mb-6 border-b-2 border-slate-900 pb-3">
+          <div className="flex items-end justify-between gap-4">
+            <div>
+              <p className="text-xs font-medium tracking-widest text-slate-500">
+                2022 개정 교육과정 기반 형성평가
+              </p>
+              <h1 className="mt-1 text-xl font-bold text-slate-900">
+                영어과 {AREA_LABELS[q.area]} 평가 문항
+              </h1>
+            </div>
+            <div className="flex gap-4 text-sm text-slate-700">
+              <span>
+                학년/반 <span className="inline-block w-14 border-b border-slate-400" />
+              </span>
+              <span>
+                이름 <span className="inline-block w-20 border-b border-slate-400" />
+              </span>
+            </div>
+          </div>
+        </header>
+
+        {/* 듣기 문항인 경우 원어민 음성 재생 바 */}
+        {q.area === "listening" && (
+          <div className="mb-5 flex items-center justify-between rounded-xl border border-teal-200 bg-teal-50/70 px-4 py-3 print:hidden">
+            <div className="text-sm text-teal-950">
+              <p className="font-bold flex items-center gap-1.5">
+                <span>🎧</span> 원어민 대본 청취 (TTS 음성 합성)
+              </p>
+              <p className="text-xs text-teal-800/80 mt-0.5">
+                남성(M)과 여성(W) 목소리를 구분하여 자연스러운 억양으로 재생합니다.
+              </p>
+            </div>
+            <button
+              onClick={handleSpeak}
+              className={`flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-bold text-white shadow-sm transition ${
+                speaking ? "bg-rose-600 hover:bg-rose-700" : "bg-teal-600 hover:bg-teal-700"
+              }`}
+            >
+              {speaking ? (
+                <>
+                  <span className="flex h-3 items-end gap-0.5">
+                    <span className="h-full w-0.5 animate-pulse bg-white" />
+                    <span className="h-2/3 w-0.5 animate-pulse bg-white [animation-delay:150ms]" />
+                    <span className="h-full w-0.5 animate-pulse bg-white [animation-delay:300ms]" />
+                  </span>
+                  음성 중지
+                </>
+              ) : (
+                <>▶ 원어민 음성 재생</>
+              )}
+            </button>
+          </div>
+        )}
+
+        {/* 문항 발문 */}
+        <div className="mb-4 flex items-start gap-1.5">
+          <span className="pt-0.5 text-[17px] font-bold text-slate-900">{questionNumber}.</span>
+          <EditableText
+            value={q.instruction}
+            onChange={(v) => update({ instruction: v })}
+            readOnly={studentMode}
+            className="flex-1 text-[16px] font-bold leading-relaxed text-slate-900"
+          />
+        </div>
+
+        {/* 순서배열 / 문장삽입 / 요약문 등의 주어진 글 박스 */}
+        {q.boxContent && (
+          <div className="mb-4 rounded-sm border-2 border-slate-700 bg-slate-50/60 px-5 py-3.5">
+            <EditableText
+              value={q.boxContent}
+              onChange={(v) => update({ boxContent: v })}
+              readOnly={studentMode}
+              multiline
+              className="font-serif text-[15.5px] leading-relaxed text-slate-900 whitespace-pre-line"
+            />
+          </div>
+        )}
+
+        {/* 본문 지문 / 듣기 스크립트 */}
+        <div
+          className={`mb-6 rounded-sm border border-slate-800 px-5 py-4 ${
+            q.area === "listening" && !answerVisible ? "print:hidden" : ""
+          }`}
+        >
+          {q.area === "listening" && (
+            <p className="mb-1.5 px-1.5 text-xs font-bold tracking-wider text-slate-500">
+              [LISTENING SCRIPT]
+            </p>
+          )}
+          <EditableText
+            value={q.passage}
+            onChange={(v) => update({ passage: v })}
+            readOnly={studentMode}
+            renderDisplay={
+              studentMode
+                ? undefined
+                : (v) => renderHighlighted(v, vocabLevel, extraSet, ignoredWords, glossMap)
+            }
+            multiline
+            className="font-serif text-[16px] leading-[1.85] text-slate-900 whitespace-pre-line"
+          />
+        </div>
+
+        {/* 서술형 답안 작성란 */}
+        {q.format === "constructed" &&
+          (studentMode ? (
+            <div className="mb-4 space-y-2 pt-1">
+              <label className="block text-[15px] font-semibold text-slate-800">학생 답안 작성</label>
+              <textarea
+                value={studentText}
+                onChange={(e) => setStudentText(e.target.value)}
+                disabled={graded}
+                rows={3}
+                placeholder="여기에 답안을 작성한 뒤 아래 [답안 확인하기]를 누르세요."
+                className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 font-serif text-[15px] text-slate-900 outline-none transition focus:border-teal-500 focus:ring-2 focus:ring-teal-200 disabled:bg-slate-50"
+              />
+            </div>
+          ) : (
+            <div className="mb-4 space-y-5 pt-2">
+              <p className="text-[15px] font-semibold text-slate-800">답:</p>
+              {[0, 1, 2].map((i) => (
+                <div key={i} className="border-b border-slate-400" />
+              ))}
+            </div>
+          ))}
+
+        {/* 5지선다 선지 */}
+        {q.format !== "constructed" && (
+          <ol className="mb-4 space-y-1.5">
+            {q.choices.map((choice, i) => {
+              const rawChoice = stripMark(choice);
+              if (studentMode) {
+                const isPicked = selectedChoice === i;
+                const isCorrect = q.answer === i;
+                let rowStyle = "border-slate-200 bg-white hover:border-teal-400 hover:bg-teal-50/40";
+                if (graded) {
+                  if (isCorrect) rowStyle = "border-emerald-500 bg-emerald-50 ring-1 ring-emerald-500";
+                  else if (isPicked) rowStyle = "border-rose-400 bg-rose-50 ring-1 ring-rose-400";
+                  else rowStyle = "border-slate-200 bg-white opacity-70";
+                } else if (isPicked) {
+                  rowStyle = "border-teal-500 bg-teal-50 ring-1 ring-teal-500";
+                }
+                return (
+                  <li key={i}>
+                    <button
+                      type="button"
+                      disabled={graded}
+                      onClick={() => setSelectedChoice(i)}
+                      className={`flex w-full items-start gap-2 rounded-xl border px-3.5 py-2.5 text-left transition ${rowStyle}`}
+                    >
+                      <span
+                        className={`w-6 shrink-0 pt-0.5 text-center text-[16px] font-bold ${
+                          graded && isCorrect
+                            ? "text-emerald-700"
+                            : graded && isPicked
+                              ? "text-rose-600"
+                              : isPicked
+                                ? "text-teal-700"
+                                : "text-slate-700"
+                        }`}
+                      >
+                        {CHOICE_MARKS[i]}
+                      </span>
+                      <span
+                        className={`flex-1 text-[15.5px] leading-relaxed ${
+                          q.area === "reading" ? "font-serif" : ""
+                        } text-slate-800`}
+                      >
+                        {rawChoice}
+                      </span>
+                      {graded && isCorrect && (
+                        <span className="shrink-0 rounded bg-emerald-600 px-2 py-0.5 text-[11px] font-bold text-white">
+                          정답
+                        </span>
+                      )}
+                      {graded && isPicked && !isCorrect && (
+                        <span className="shrink-0 rounded bg-rose-500 px-2 py-0.5 text-[11px] font-bold text-white">
+                          내 선택
+                        </span>
+                      )}
+                    </button>
+                  </li>
+                );
+              }
+              return (
+                <li key={i} className="flex items-start gap-1">
+                  <span
+                    className={`w-6 shrink-0 pt-0.5 text-center text-[16px] ${
+                      showAnswer && q.answer === i
+                        ? "font-bold text-teal-600 print:text-slate-900"
+                        : "text-slate-800"
+                    }`}
+                  >
+                    {CHOICE_MARKS[i]}
+                  </span>
+                  <EditableText
+                    value={rawChoice}
+                    onChange={(v) => {
+                      const choices = [...q.choices];
+                      choices[i] = v;
+                      update({ choices });
+                    }}
+                    className={`flex-1 text-[15.5px] leading-relaxed ${
+                      q.area === "reading" ? "font-serif" : ""
+                    } text-slate-800`}
+                  />
+                </li>
+              );
+            })}
+          </ol>
+        )}
+
+        {/* 학생 응시 모드: 채점하기 / 결과 배너 / 다시 풀기 */}
+        {studentMode && (
+          <div className="mt-5 flex flex-wrap items-center gap-3 print:hidden">
+            {!graded ? (
+              <button
+                type="button"
+                disabled={q.format !== "constructed" ? selectedChoice === null : !studentText.trim()}
+                onClick={() => setGraded(true)}
+                className="rounded-xl bg-teal-600 px-5 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-teal-700 disabled:cursor-not-allowed disabled:bg-teal-300"
+              >
+                {q.format === "constructed" ? "✓ 답안 확인 및 해설 보기" : "✓ 채점하기"}
+              </button>
+            ) : (
+              <>
+                {q.format !== "constructed" && (
+                  <div
+                    className={`rounded-xl px-4 py-2.5 text-sm font-bold ${
+                      selectedChoice === q.answer
+                        ? "bg-emerald-100 text-emerald-800"
+                        : "bg-rose-100 text-rose-800"
+                    }`}
+                  >
+                    {selectedChoice === q.answer
+                      ? "🎉 정답입니다!"
+                      : `아쉽습니다. 정답은 ${CHOICE_MARKS[q.answer]}번입니다.`}
+                  </div>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedChoice(null);
+                    setStudentText("");
+                    setGraded(false);
+                  }}
+                  className="rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
+                >
+                  ↺ 다시 풀기
+                </button>
+              </>
+            )}
+          </div>
+        )}
+
+        {/* 정답 및 해설 섹션 */}
+        {answerVisible && (
+          <section className="mt-8 rounded-xl border border-teal-200 bg-teal-50/40 px-6 py-5 print:mt-8 print:rounded-none print:border-x-0 print:border-b-0 print:border-t print:border-dashed print:border-slate-400 print:bg-transparent print:px-0">
+            {q.format === "constructed" ? (
+              <div className="mb-4 space-y-3">
+                <div>
+                  <p className="mb-1 text-sm font-bold text-teal-900 print:text-slate-900">[모범 답안]</p>
+                  <EditableText
+                    value={q.modelAnswer ?? ""}
+                    onChange={(v) => update({ modelAnswer: v })}
+                    multiline
+                    className="font-serif text-[15px] leading-relaxed text-teal-800 whitespace-pre-line print:text-slate-900"
+                  />
+                </div>
+                <div>
+                  <p className="mb-1 text-sm font-bold text-teal-900 print:text-slate-900">[채점 기준]</p>
+                  <EditableText
+                    value={q.scoringCriteria ?? ""}
+                    onChange={(v) => update({ scoringCriteria: v })}
+                    multiline
+                    className="text-sm leading-relaxed text-slate-800 whitespace-pre-line"
+                  />
+                </div>
+              </div>
+            ) : (
+            <div className="mb-3 flex flex-wrap items-center gap-2">
+              <span className="text-sm font-bold text-teal-900 print:text-slate-900">
+                [정답]
+              </span>
+              <span className="text-[17px] font-bold text-teal-700 print:text-slate-900">
+                {CHOICE_MARKS[q.answer]}
+              </span>
+
+              <div className="ml-auto flex items-center gap-1.5 print:hidden">
+                {!studentMode && (
+                  <>
+                    <span className="mr-1 text-xs font-semibold text-slate-500">정답 변경:</span>
+                    {CHOICE_MARKS.map((mark, i) => (
+                      <button
+                        key={mark}
+                        onClick={() => update({ answer: i })}
+                        className={`h-7 w-7 rounded-md text-sm font-semibold transition ${
+                          q.answer === i
+                            ? "bg-teal-600 font-bold text-white shadow-sm"
+                            : "bg-white text-slate-700 ring-1 ring-slate-300 hover:bg-slate-100"
+                        }`}
+                      >
+                        {mark}
+                      </button>
+                    ))}
+                  </>
+                )}
+              </div>
+            </div>
+            )}
+
+            <p className="mb-1.5 text-sm font-bold text-teal-950 print:text-slate-900">
+              [상세 해설]
+            </p>
+            <EditableText
+              value={q.explanation}
+              onChange={(v) => update({ explanation: v })}
+              multiline
+              className="text-sm leading-relaxed text-slate-800"
+            />
+
+            {q.vocabulary && (
+              <div className="mt-3.5 border-t border-teal-200/60 pt-3">
+                <p className="text-xs font-bold text-slate-600 mb-1">[주요 어휘]</p>
+                <EditableText
+                  value={q.vocabulary}
+                  onChange={(v) => update({ vocabulary: v })}
+                  multiline
+                  className="text-xs leading-relaxed text-slate-700"
+                />
+              </div>
+            )}
+          </section>
+        )}
+      </article>
+
+      {/* 어휘 수준 점검 (출제자 모드) */}
+      {!studentMode && (
+        <VocabCheckPanel
+          text={q.passage}
+          level={vocabLevel}
+          onLevelChange={(l)=>{setVocabLevel(l);setGlosses([])}}
+          glosses={glosses}
+          onGlossesChange={setGlosses}
+          ignored={ignoredWords}
+          onIgnore={(w) => setIgnoredWords((prev) => new Set(prev).add(w))}
+          onAddAnnotations={handleAddAnnotations}
+          onToast={onToast}
+        />
+      )}
+
+      {!studentMode && (
+        <p className="mt-3 text-center text-xs text-slate-500 print:hidden">
+          💡 발문, 지문, 선지, 해설, 어휘를 화면에서 직접 클릭하여 언제든지 자유롭게 수정할 수 있습니다.
+        </p>
+      )}
+
+      <section className="mt-6 rounded-2xl border border-slate-200 bg-white p-4 space-y-3 print:hidden">
+        <h3 className="text-sm font-bold text-slate-700">문항 관리</h3>
+        <div className="flex flex-wrap gap-2">
+          {onSave&&<button className="rounded-lg bg-teal-700 text-white px-4 py-2 text-sm font-bold flex items-center gap-2" onClick={()=>onSave(q)}><StudioIcon name="archive" size={16}/>문항 저장</button>}
+          {onReview&&<button className="rounded-lg border px-4 py-2 text-sm font-bold flex items-center gap-2" onClick={()=>onReview(q)}><StudioIcon name="all" size={16}/>문항 검토</button>}
+          {onPaper&&<button className="rounded-lg border px-4 py-2 text-sm font-bold flex items-center gap-2" onClick={()=>onPaper(q)}><StudioIcon name="paper" size={16}/>문제지에 추가</button>}
+        </div>
+        {onGenerateSet&&<details className="studio-details"><summary>추가 문항 개발</summary><button disabled={generatingSet} onClick={onGenerateSet} className="mt-2 rounded-lg border px-3 py-2 text-sm flex items-center gap-2"><StudioIcon name="transform" size={16}/>{generatingSet?"생성 중...":"이 지문으로 내신 변형 3종 세트 생성"}</button></details>}
+        <details className="studio-details"><summary>복사 및 내보내기</summary><div className="flex flex-wrap gap-2 mt-2"><button onClick={handleCopyHwp} className="rounded-lg border px-3 py-2 text-sm flex items-center gap-2"><StudioIcon name="transform" size={16}/>한글(HWP) 서식 복사</button><button onClick={()=>window.print()} className="rounded-lg border px-3 py-2 text-sm flex items-center gap-2"><StudioIcon name="paper" size={16}/>인쇄 / PDF 저장</button></div></details>
+      </section>
+    </div>
+  );
+}
+
+function EmptyCard() {
+  return (
+    <div className="mx-auto flex h-full min-h-[540px] w-full max-w-[840px] flex-col items-center justify-center rounded-2xl border-2 border-dashed border-slate-300 bg-white/70 px-8 text-center">
+      <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-teal-50 text-3xl">
+        📖
+      </div>
+      <h2 className="text-lg font-bold text-slate-900">2022 개정 영어과 문항 출제기</h2>
+      <p className="mt-2 max-w-md text-sm leading-relaxed text-slate-600">
+        왼쪽 패널에서 원하는 영역(독해/듣기), 학교급 난이도, 문항 분류(대의/논리/세부/어법), 주제를 선택한 후
+        <br />
+        <b className="text-teal-600">[문항 생성하기]</b> 버튼을 누르면 카테고리에 맞는 실제 문항이 출제됩니다.
+      </p>
+    </div>
+  );
+}
+
+function LoadingCard() {
+  return (
+    <div className="mx-auto w-full max-w-[840px]">
+      <div className="mb-4 flex items-center gap-2 text-sm font-bold text-teal-700">
+        <span className="h-4 w-4 animate-spin rounded-full border-2 border-teal-200 border-t-teal-600" />
+        2022 개정 교육과정 기준에 맞추어 맞춤형 문항을 출제하고 있습니다...
+      </div>
+      <div className="animate-pulse rounded-2xl border border-slate-200 bg-white px-10 py-9 shadow-sm">
+        <div className="mb-8 h-6 w-1/3 rounded bg-slate-200" />
+        <div className="mb-5 h-5 w-3/4 rounded bg-slate-200" />
+        <div className="mb-6 space-y-3 rounded border border-slate-200 p-5">
+          {[100, 95, 98, 90, 96, 60].map((w, i) => (
+            <div key={i} className="h-4 rounded bg-slate-100" style={{ width: `${w}%` }} />
+          ))}
+        </div>
+        <div className="space-y-3">
+          {[40, 35, 45, 30, 38].map((w, i) => (
+            <div key={i} className="h-4 rounded bg-slate-100" style={{ width: `${w}%` }} />
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
