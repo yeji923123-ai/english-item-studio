@@ -88,7 +88,7 @@ function formatGuide(s: { area: GenerateSettings["area"]; categoryKey: string; s
     "글의 순서 배열(A-B-C)":
       '발문: "주어진 글 다음에 이어질 글의 순서로 가장 적절한 것은?" boxContent에 주어진 글, passage는 "(A) ...\\n\\n(B) ...\\n\\n(C) ..." 형식. 선지는 반드시 ["(A) - (C) - (B)","(B) - (A) - (C)","(B) - (C) - (A)","(C) - (A) - (B)","(C) - (B) - (A)"] 순서 그대로.',
     "문장 삽입":
-      '발문: "글의 흐름으로 보아, 주어진 문장이 들어가기에 가장 적절한 곳은?" boxContent에 주어진 문장, passage 문장 사이에 "( ① )" ~ "( ⑤ )" 표시. 선지는 ["①","②","③","④","⑤"].',
+      '발문: "글의 흐름으로 보아, 주어진 문장이 들어가기에 가장 적절한 곳은?" boxContent에 주어진 문장, passage 문장 사이에 "( ① )" ~ "( ⑤ )" 표시. 서로 다른 다섯 내부 문장 경계에 번호를 순서대로 두고, 제시문을 정답 위치에 복원하면 자연스러운 완성 지문이 되게 한다. 선지는 ["①","②","③","④","⑤"].',
     "무관한 문장 찾기":
       '발문: "다음 글에서 전체 흐름과 관계 없는 문장은?" passage의 첫 문장(도입) 이후 5개 문장 앞에 ①~⑤ 표시. 선지는 ["①","②","③","④","⑤"].',
     "요약문 완성":
@@ -97,6 +97,8 @@ function formatGuide(s: { area: GenerateSettings["area"]; categoryKey: string; s
       '발문: "[대상]에 관한 다음 글의 내용과 일치하지 않는 것은?" 실존 인물 대신 가상의 인물·장소·기관으로 창작. 선지는 한국어, 본문 순서대로 배열.',
     "실용문/안내문 일치":
       '발문: "[행사명]에 관한 다음 안내문의 내용과 일치하는 것은?" passage는 제목, 일시, 장소, 참가비, 유의사항 등 항목형 영어 안내문(가상의 행사). 선지는 한국어.',
+    "문맥상 어휘 적절성":
+      '발문: "다음 글의 밑줄 친 부분 중, 문맥상 낱말의 쓰임이 적절하지 않은 것은?" 지문에서 서로 다른 5개 영어 낱말 앞에 ①~⑤를 순서대로 표시하고, 정확히 1곳만 문맥상 부적절하게 바꾼다. 나머지는 문법과 문맥 모두 자연스러워야 한다. choices에는 각 번호 바로 다음의 해당 낱말만 번호 없이 넣는다. 해설은 부적절한 이유와 적절한 대체 어휘를 제시한다. translation은 오류를 수정한 전체 지문을 해석한다.',
     "도표 정보 파악":
       '발문: "다음 도표의 내용과 일치하지 않는 것은?" boxContent에 도표 제목과 수치를 텍스트 표(행/열)로 제시(가상 데이터), passage는 도표를 설명하는 영어 글로 ①~⑤ 문장 표시. 선지는 ["①","②","③","④","⑤"].',
   };
@@ -135,6 +137,7 @@ ${formatGuide(s)}
 - 정답이 유일하고 명확한지, 오답이 확실히 틀렸는지 검토한다.
 - 원어민이 쓴 자연스러운 영어인지, 학교급 어휘 수준을 넘는 단어가 없는지(상 난이도 고등은 예외적으로 허용) 검토한다.
 - 발문은 한국어, 지문은 영어로 쓴다. 해설은 한국어로 정답 근거(본문 근거 문장 인용)와 주요 오답 이유를 함께 쓴다.
+- translation에는 지문 또는 듣기 대본 전체를 누락 없이 자연스러운 한국어로 해석한다. 빈칸은 정답으로 채우고, 오류는 수정하고, 순서·삽입은 정답대로 복원하고, 무관한 문장은 제외한다. 지문에 속한 제시문도 포함한다. 해설의 선지 번호는 ①~⑤로만 표시한다.
 - vocabulary에는 지문의 주요 어휘 6~10개를 "word 뜻, word 뜻" 형식으로 쓴다.
 - 선택형 문항이면 modelAnswer, scoringCriteria는 빈 문자열로 둔다.`;
 }
@@ -148,12 +151,13 @@ const RESPONSE_SCHEMA = {
     choices: { type: "ARRAY", items: { type: "STRING" }, description: "선택형 5개, 서술형은 빈 배열" },
     answer: { type: "INTEGER", description: "정답 인덱스 0~4, 서술형은 -1" },
     explanation: { type: "STRING" },
+    translation: { type: "STRING", description: "완성된 전체 영어 지문 또는 대본의 자연스러운 한국어 해석" },
     vocabulary: { type: "STRING" },
     modelAnswer: { type: "STRING" },
     scoringCriteria: { type: "STRING" },
   },
-  required: ["instruction", "boxContent", "passage", "choices", "answer", "explanation", "vocabulary", "modelAnswer", "scoringCriteria"],
-  propertyOrdering: ["instruction", "boxContent", "passage", "choices", "answer", "explanation", "vocabulary", "modelAnswer", "scoringCriteria"],
+  required: ["instruction", "boxContent", "passage", "choices", "answer", "explanation", "translation", "vocabulary", "modelAnswer", "scoringCriteria"],
+  propertyOrdering: ["instruction", "boxContent", "passage", "choices", "answer", "explanation", "translation", "vocabulary", "modelAnswer", "scoringCriteria"],
 };
 
 interface RawAiQuestion {
@@ -163,6 +167,7 @@ interface RawAiQuestion {
   choices: string[];
   answer: number;
   explanation: string;
+  translation: string;
   vocabulary: string;
   modelAnswer: string;
   scoringCriteria: string;
@@ -200,7 +205,8 @@ ${formatGuide(s)}
 3. 만약 목표 학교급이나 영역이 원본과 크게 다르다면(예: 독해 지문을 듣기 대본으로 변형), 원본의 핵심 내용을 유지하되 목표 형식에 맞게 자연스럽게 각색한다.
 4. 정답이 유일하고 명확하며, 오답이 확실히 틀렸는지 스스로 검증한다.
 5. 발문은 한국어로, 지문은 영어로 쓴다. 해설은 한국어로 정답 근거(본문 근거 인용)와 오답 이유를 상세히 쓴다.
-6. vocabulary에는 지문의 주요 어휘 6~10개를 "word 뜻, word 뜻" 형식으로 쓴다.
+6. translation에는 지문 또는 듣기 대본 전체를 누락 없이 자연스러운 한국어로 해석한다. 빈칸은 정답으로 채우고, 오류는 수정하고, 순서·삽입은 정답대로 복원하고, 무관한 문장은 제외한다. 지문에 속한 제시문도 포함한다. 해설의 선지 번호는 ①~⑤로만 표시한다.
+6-1. vocabulary에는 지문의 주요 어휘 6~10개를 "word 뜻, word 뜻" 형식으로 쓴다.
 7. 선택형 문항이면 modelAnswer, scoringCriteria는 빈 문자열로 둔다.
 
 ${s.previousVariants?.length ? `[이미 생성한 동일 유형 문항 — 중복 금지]\n${JSON.stringify(s.previousVariants)}\n위 문항과 다른 평가 포인트, 발문 또는 선지를 사용하여 실질적으로 다른 문항을 생성한다.` : ""}
@@ -337,7 +343,7 @@ async function requestGroq<T>(apiKey: string, model: string, prompt: string, tem
     if (!matchesSchema(value, jsonSchema)) throw new AiRequestError(422, model, "groq");
     if (schema === RESPONSE_SCHEMA) {
       const q = value as RawAiQuestion;
-      if (!q.instruction.trim() || !q.passage.trim() || !((q.choices.length === 5 && q.answer >= 0 && q.answer <= 4) || (q.choices.length === 0 && q.answer === -1))) throw new AiRequestError(422, model, "groq");
+      if (!q.instruction.trim() || !q.passage.trim() || !q.translation.trim() || !((q.choices.length === 5 && q.answer >= 0 && q.answer <= 4) || (q.choices.length === 0 && q.answer === -1))) throw new AiRequestError(422, model, "groq");
     }
     console.info("[groq] request succeeded", {model, elapsedMs: Date.now() - started});
     return value as T;
@@ -388,6 +394,7 @@ function buildValidatedQuestion(
   if (!raw.passage?.trim() || !raw.instruction?.trim()) {
     throw new Error("생성된 문항에 지문 또는 발문이 없습니다.");
   }
+  if (!raw.translation?.trim()) throw new Error("생성된 문항에 해석이 없습니다. 다시 생성해 주세요.");
   if (!constructed) {
     if (!Array.isArray(raw.choices) || raw.choices.length !== 5) {
       throw new Error("선택형 문항의 선지가 5개가 아닙니다.");
@@ -422,6 +429,7 @@ function buildValidatedQuestion(
     choices: constructed ? [] : raw.choices.map((c) => c.replace(/^[①②③④⑤]\s*/, "").trim()),
     answer: constructed ? -1 : raw.answer,
     explanation: raw.explanation?.trim() ?? "",
+    translation: raw.translation?.trim() || undefined,
     vocabulary: raw.vocabulary?.trim() || undefined,
     format: constructed ? "constructed" : "mcq",
     modelAnswer: constructed ? raw.modelAnswer?.trim() : undefined,

@@ -50,6 +50,7 @@ export const CATEGORIES: Record<Area, CategoryDef[]> = {
         "내용 일치/불일치",
         "실용문/안내문 일치",
         "도표 정보 파악",
+        "문맥상 어휘 적절성",
       ],
     },
     {
@@ -274,6 +275,8 @@ export interface Question {
   answer: number;
   /** 상세 해설 */
   explanation: string;
+  /** 완성 지문 한국어 해석 (기존 저장 문항은 없을 수 있음) */
+  translation?: string;
   /** 어휘 정리 */
   vocabulary?: string;
   /** 난이도 (상/중/하) */

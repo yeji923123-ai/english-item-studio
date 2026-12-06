@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import StudioIcon from "./StudioIcon";
 import EditableText from "./EditableText";
+import { canMoveAnswer, moveAnswer, linkedAnswerKind } from "../lib/answerOrder";
 import VocabCheckPanel, { renderHighlighted } from "./VocabCheckPanel";
 import {
   AREA_LABELS,
@@ -73,6 +74,7 @@ function buildHwpHtml(q: Question, includeAnswer: boolean) {
       `<p style="${font}"><b>[2022 개정 성취기준 연계 후보]</b> ${escapeHtml(q.achievementStandard)} ${escapeHtml(cleanAchievementDesc(q.achievementDesc))}</p>` +
       answerBody +
       `<p style="${font}"><b>[해설]</b><br>${escapeHtml(q.explanation)}</p>` +
+      (q.translation ? `<p style="${font}"><b>[해석]</b><br>${escapeHtml(q.translation)}</p>` : "") +
       (q.vocabulary ? `<p style="${font}"><b>[어휘]</b> ${escapeHtml(q.vocabulary)}</p>` : "") +
       `</div>`
     : "";
@@ -118,6 +120,7 @@ function buildPlainText(q: Question, includeAnswer: boolean) {
       `[해설]`,
       q.explanation
     );
+    if (q.translation) lines.push("", "[해석]", q.translation);
     if (q.vocabulary) {
       lines.push("", `[어휘] ${q.vocabulary}`);
     }
@@ -162,6 +165,10 @@ export default function PreviewPanel({
 }: PreviewPanelProps) {
   const [speaking, setSpeaking] = useState(false);
   const [showAnswer, setShowAnswer] = useState(true);
+  const [movingAnswer,setMovingAnswer] = useState(false);
+  const [candidate,setCandidate] = useState<{original:Question; revised:Question}|null>(null);
+  const currentQuestion = useRef(question);
+  currentQuestion.current = question;
 
   /* ── 출제자 모드 / 학생 응시 모드 ── */
   const [studentMode, setStudentMode] = useState(false);
@@ -192,6 +199,21 @@ export default function PreviewPanel({
   const q = question;
   const update = (patch: Partial<Question>) => { if(patch.passage!==undefined && patch.passage!==q.passage)setGlosses([]); onChange({ ...q, ...patch }); };
   const answerVisible = studentMode ? graded : showAnswer;
+  const linkedKind = linkedAnswerKind(q);
+  const changeAnswer = async (i:number) => {
+    if(i===q.answer || movingAnswer) return;
+    if(canMoveAnswer(q)) { const moved=moveAnswer(q,i); onChange(moved); onToast("정답 선지 위치를 교환했습니다. 해설을 최종 확인하세요."); return; }
+    if(!linkedKind) return;
+    setCandidate(null); setMovingAnswer(true);
+    try {
+      const res=await fetch('/api/reposition-answer',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({question:q,target:i})});
+      const data=await res.json();
+      if(!res.ok || !data.question) throw new Error(data.error || '정답 위치 변경에 실패했습니다.');
+      if(currentQuestion.current!==q) { onToast('문항이 변경되어 AI 수정 결과를 적용하지 않았습니다.'); return; }
+      setCandidate({original:q,revised:data.question});
+    } catch(err) { onToast((err instanceof Error?err.message:'수정 실패')+' 기존 문항은 유지됩니다.'); }
+    finally { setMovingAnswer(false); }
+  };
 
   const glossMap = new Map(glosses.map((g) => [g.word, g]));
   const extraSet = new Set(glosses.map((g) => g.word));
@@ -653,11 +675,13 @@ export default function PreviewPanel({
               <div className="ml-auto flex items-center gap-1.5 print:hidden">
                 {!studentMode && (
                   <>
-                    <span className="mr-1 text-xs font-semibold text-slate-500">정답 변경:</span>
+                    <span className="mr-1 text-xs font-semibold text-slate-500">정답 위치 변경:</span>
                     {CHOICE_MARKS.map((mark, i) => (
                       <button
                         key={mark}
-                        onClick={() => update({ answer: i })}
+                        disabled={movingAnswer || (!canMoveAnswer(q) && !linkedKind)}
+                        title={linkedKind ? "AI로 지문과 해설까지 수정" : canMoveAnswer(q) ? "정답 선지 내용 유지, 위치 교환" : "이 유형은 자동 변경을 지원하지 않습니다."}
+                        onClick={() => void changeAnswer(i)}
                         className={`h-7 w-7 rounded-md text-sm font-semibold transition ${
                           q.answer === i
                             ? "bg-teal-600 font-bold text-white shadow-sm"
@@ -683,6 +707,19 @@ export default function PreviewPanel({
               className="text-sm leading-relaxed text-slate-800"
             />
 
+            {!studentMode && q.format === "mcq" && !canMoveAnswer(q) && <p className="mt-2 text-xs text-slate-500 print:hidden">{linkedKind ? '정답 위치 변경 시 AI가 지문·선지·해설·해석을 수정합니다. 결과를 확인한 후 적용하세요.' : '이 유형은 정답 위치 자동 변경을 지원하지 않습니다.'}</p>}
+            {movingAnswer && <p role="status" className="mt-2 text-sm font-semibold text-teal-700 print:hidden">새 정답 위치에 맞춰 문항 수정 중…</p>}
+            {!studentMode && candidate && candidate.original===q && <div className="mt-3 rounded-lg border border-teal-300 bg-white p-4 space-y-3 print:hidden">
+              <p className="font-bold text-teal-900">수정 결과 확인 · 정답 {CHOICE_MARKS[q.answer]} → {CHOICE_MARKS[candidate.revised.answer]}</p>
+              <p className="text-xs text-slate-600">번호와 지문 구조 검사를 통과했습니다. 정답 유일성과 해석의 정확성을 직접 확인한 후 적용하세요.</p>
+              {([['기존 문항',q],['수정 문항',candidate.revised]] as const).map(([label,item])=><div key={label} className="rounded border p-3 text-sm whitespace-pre-wrap"><p className="font-bold mb-2">{label}</p>{item.boxContent && <p className="mb-2">[제시문] {item.boxContent}</p>}<p>{item.passage}</p><p className="mt-2">{item.choices.map((c,i)=>`${CHOICE_MARKS[i]} ${stripMark(c)}`).join('\n')}</p><p className="mt-2">[정답] {CHOICE_MARKS[item.answer]}</p><p>[해설] {item.explanation}</p><p>[해석] {item.translation}</p></div>)}
+              <div className="flex gap-2"><button type="button" className="rounded bg-teal-700 px-4 py-2 text-white text-sm font-bold" onClick={()=>{onChange(candidate.revised);setGlosses([]);setCandidate(null);onToast('수정 문항을 적용했습니다.');}}>수정 적용</button><button type="button" className="rounded border px-4 py-2 text-sm" onClick={()=>setCandidate(null)}>원본 유지</button></div>
+            </div>}
+            <div className="mt-3.5 border-t border-teal-200/60 pt-3">
+              <p className="mb-1 text-sm font-bold text-teal-950">[해석]</p>
+              <EditableText value={q.translation ?? ""} onChange={v => update({translation:v})} readOnly={studentMode} multiline className="text-sm leading-relaxed text-slate-800 whitespace-pre-line" />
+              {!q.translation && <p className="text-xs text-slate-500 print:hidden">기존 문항에는 해석이 없을 수 있습니다. 직접 입력하세요.</p>}
+            </div>
             {q.vocabulary && (
               <div className="mt-3.5 border-t border-teal-200/60 pt-3">
                 <p className="text-xs font-bold text-slate-600 mb-1">[주요 어휘]</p>
