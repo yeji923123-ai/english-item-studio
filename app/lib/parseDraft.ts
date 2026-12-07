@@ -1,7 +1,7 @@
 import {emptyDraft,type Draft} from './review';
 export const blankDraft:Draft={...emptyDraft,type:'미분류'};
 export function draftText(d:Draft){return [d.instruction,d.passage,d.box&&`[보기]\n${d.box}`,d.choices&&d.choices.split('\n').filter(Boolean).map((s,i)=>`${i+1}) ${s}`).join('\n'),d.answer&&`[정답] ${d.answer}`,d.explanation&&`[해설] ${d.explanation}`,d.translation&&`[해석] ${d.translation}`,d.rubric&&`[채점 기준] ${d.rubric}`].filter(Boolean).join('\n\n')}
-export function available(d:Draft){return {item:!!(d.instruction.trim()||d.choices.trim()||d.answer.trim()||d.explanation.trim()),level:!!d.passage.trim(),translation:!!(d.passage.trim()&&d.translation.trim())};}
+export function available(d:Draft){return {item:!!(d.passage.trim()||d.box.trim()||d.rubric.trim()||d.instruction.trim()||d.choices.trim()||d.answer.trim()||d.explanation.trim()),level:!!d.passage.trim(),translation:!!(d.passage.trim()&&d.translation.trim())};}
 export function parseDraft(raw:string):Draft{
  const d={...blankDraft}; let section:keyof Draft='passage'; const choices:string[]=[];
  const append=(k:keyof Draft,s:string)=>{if(k==='format'||k==='level')return;d[k]=[d[k],s].filter(Boolean).join('\n')};
