@@ -1,10 +1,10 @@
 import {cleanChoiceAnalysis} from "./choiceAnalysis";
 import type {Question} from './types';
 import {canMoveAnswer,moveAnswer} from './answerOrder';
-export const editableParts=['passage','instruction','choices','distractors','translation','explanation','choiceAnalysis','answerEvidence','intent'] as const;
+export const editableParts=['passage','instruction','choices','distractors','translation','explanation','choiceAnalysis','answerEvidence','intent','modelAnswer','scoringCriteria'] as const;
 export type EditPart=typeof editableParts[number];
-export const partLabels:Record<EditPart,string>={passage:'지문',instruction:'발문',choices:'전체 선지',distractors:'오답 선지만',translation:'해석',explanation:'해설',choiceAnalysis:'선지별 풀이',answerEvidence:'정답 근거',intent:'출제 의도'};
-export function validParts(q:Question):EditPart[]{return editableParts.filter(p=>!['choices','distractors'].includes(p)||canMoveAnswer(q)).filter(p=>p!=='choiceAnalysis'||q.format==='mcq').filter(p=>p!=='passage'||canMoveAnswer(q)||q.format==='constructed');}
+export const partLabels:Record<EditPart,string>={passage:'지문',instruction:'발문',choices:'전체 선지',distractors:'오답 선지만',translation:'해석',explanation:'해설',choiceAnalysis:'선지별 풀이',answerEvidence:'정답 근거',intent:'출제 의도',modelAnswer:'모범·인정 답안',scoringCriteria:'채점 기준'};
+export function validParts(q:Question):EditPart[]{return editableParts.filter(p=>!['modelAnswer','scoringCriteria'].includes(p)||q.format==='constructed').filter(p=>!['choices','distractors'].includes(p)||canMoveAnswer(q)).filter(p=>p!=='choiceAnalysis'||q.format==='mcq').filter(p=>p!=='passage'||canMoveAnswer(q)||q.format==='constructed');}
 export function mergeRevision(q:Question,parts:EditPart[],raw:Record<string,unknown>):Question {
  const next={...q};
  for(const p of parts){if(!validParts(q).includes(p))throw Error('지원하지 않는 수정 항목입니다.');if(p==='choices'||p==='distractors'){const v=raw.choices;if(!Array.isArray(v)||v.length!==5||!v.every(x=>typeof x==='string'&&x.trim())||new Set(v.map(x=>x.trim().toLowerCase())).size!==5)throw Error('선지 형식이 올바르지 않습니다.');next.choices=v.map(x=>x.trim());if(p==='distractors'&&next.choices[q.answer]!==q.choices[q.answer])throw Error('정답 선지가 변경되었습니다.');}else if(p==='choiceAnalysis'){const v=raw[p];if(!Array.isArray(v)||v.length!==q.choices.length||!v.every(x=>typeof x==='string'&&x.trim()))throw Error('선지별 풀이가 불완전합니다.');next.choiceAnalysis=v.map(cleanChoiceAnalysis);}else{const v=raw[p];if(typeof v!=='string'||!v.trim())throw Error('수정 내용이 비어 있습니다.');next[p]=v.trim();}}

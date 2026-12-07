@@ -36,7 +36,7 @@ const LENGTH_GUIDE: Record<GenerateSettings["level"], Record<GenerateSettings["d
   high: {
     low: "120~140 words, 고1 학력평가 쉬운 문항 수준(정답률 80% 이상 예상)",
     mid: "140~160 words, 고2 학력평가·수능 중간 난도(정답률 50~70% 예상)",
-    high: "160~190 words, 수능·평가원 모의평가 고난도(빈칸·순서·삽입 킬러급, 정답률 30% 내외 예상). 추상적 개념어와 복잡한 통사 구조, 매력적인 오답 포함",
+    high: "160~190 words, 수능·평가원 모의평가 고난도(빈칸·순서·삽입 고난도 추론 중심). 추상적 개념어와 복잡한 통사 구조, 매력적인 오답 포함",
   },
 };
 
@@ -53,7 +53,7 @@ function formatGuide(s: { area: GenerateSettings["area"]; categoryKey: string; s
     const common = `[서술형 공통] 학교 지필평가 서술형(논술형) 문항 형식을 따른다.
 - choices는 빈 배열 [], answer는 -1.
 - 필요 시 boxContent에 <조건>(예: "· 본문의 단어를 활용할 것 · 8단어 이상 12단어 이하로 쓸 것 · 어형 변화 가능")을 제시한다.
-- modelAnswer에 모범 답안(가능한 허용 답안 포함), scoringCriteria에 배점과 부분 점수 기준(예: "5점: … / 3점: … / 0점: …")을 구체적으로 쓴다.`;
+- modelAnswer에 모범 답안과 인정 가능 답안을 구분하여 쓰고, scoringCriteria에 평가 요소별 배점, 총점, 부분 점수, 0점 기준 및 발문 조건을 구체적으로 쓴다. 모든 부분 점수 합계는 총점과 일치해야 한다.`;
     const bySub: Record<string, string> = {
       "요약문 빈칸 완성(서술형)":
         '발문: "다음 글의 내용을 한 문장으로 요약하고자 한다. 빈칸 (A), (B)에 들어갈 알맞은 말을 본문에서 찾아 쓰시오. (필요시 어형을 바꿀 것)" boxContent에 빈칸 (A), (B)가 있는 영어 요약문.',

@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import SettingsPanel from "./SettingsPanel";
 import TransformPanel, { type TransformPlan } from "./TransformPanel";
 import PreviewPanel from "./PreviewPanel";
@@ -146,6 +146,16 @@ export default function ExamBuilder({initialMode, initialQuestion, onReview, onS
   const [generatingSet, setGeneratingSet] = useState(false);
   const [threeSetNotice, setThreeSetNotice] = useState<string | null>(null);
 
+  const [restored,setRestored]=useState(false);
+  const [storageWarning,setStorageWarning]=useState('');
+  const stopRef=useRef(false);
+  const draftKey='studio-work-draft-v1-'+(initialMode??'generate');
+  const draftState={area,level,difficulty,categoryKey,subType,grammarTargets,topicSelect,customTopic,tSourceText,tArea,tCategoryKey,tSubType,tGrammarTargets,tDifficulty,plans,question,batch,batchResults,batchErrors,requested,requestedTransform,setQuestions,step};
+  const draftStateRef=useRef(draftState);draftStateRef.current=draftState;
+  useEffect(()=>{if(!initialQuestion){try{const d=JSON.parse(localStorage.getItem(draftKey)||'null');if(d){setArea(d.area??'');setLevel(d.level??'');setDifficulty(d.difficulty??'');setCategoryKey(d.categoryKey??'');setSubType(d.subType??'');setGrammarTargets(d.grammarTargets??[]);setTopicSelect(d.topicSelect??'');setCustomTopic(d.customTopic??'');setTSourceText(d.tSourceText??'');setTArea(d.tArea??'');setTCategoryKey(d.tCategoryKey??'');setTSubType(d.tSubType??'');setTGrammarTargets(d.tGrammarTargets??[]);setTDifficulty(d.tDifficulty??'');setPlans(d.plans??[]);setQuestion(d.question??null);setBatch(d.batch??[]);setBatchResults(d.batchResults??[]);setBatchErrors((d.batch??[]).map((_:unknown,i:number)=>i).filter((i:number)=>!(d.batchResults??[]).some((r:{index:number})=>r.index===i)).map((index:number)=>({index,message:'미완료 문항'})));setBatchProgress(d.batchResults?.length??0);setRequested(d.requested??null);setRequestedTransform(d.requestedTransform??null);setSetQuestions(d.setQuestions??[]);setStep(d.question||d.batch?.length?'result':'select');}}catch{setStorageWarning('임시저장 데이터를 읽지 못했습니다.');}}setRestored(true);},[draftKey,initialQuestion]);
+  useEffect(()=>{if(!restored||initialQuestion)return;try{localStorage.setItem(draftKey,JSON.stringify(draftStateRef.current));}catch{setStorageWarning('임시저장 실패: 저장 공간을 확인하세요.');}},[restored,initialQuestion,draftKey,area,level,difficulty,categoryKey,subType,grammarTargets,topicSelect,customTopic,tSourceText,tArea,tCategoryKey,tSubType,tGrammarTargets,tDifficulty,plans,question,batch,batchResults,batchErrors,requested,requestedTransform,setQuestions,step]);
+  function savePreset(){try{localStorage.setItem('studio-preset-v1',JSON.stringify({area,level,difficulty,categoryKey,subType,grammarTargets,topicSelect,customTopic}));showToast('출제 조건을 저장했습니다.');}catch{setStorageWarning('조건 저장 실패');}}
+  function loadPreset(){try{const d=JSON.parse(localStorage.getItem('studio-preset-v1')||'null');if(!d){showToast('저장된 조건이 없습니다.');return;}setArea(d.area);setLevel(d.level);setDifficulty(d.difficulty);setCategoryKey(d.categoryKey);setSubType(d.subType);setGrammarTargets(d.grammarTargets);setTopicSelect(d.topicSelect);setCustomTopic(d.customTopic);showToast('출제 조건을 불러왔습니다.');}catch{setStorageWarning('조건 불러오기 실패');}}
   /* ── 토스트 ── */
   const [toast, setToast] = useState<string | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -228,7 +238,6 @@ export default function ExamBuilder({initialMode, initialQuestion, onReview, onS
     setBatch([]);
     setRequested(settings);
     setRequestedTransform(null);
-    setQuestion(null);
     setSetQuestions([]);
     setThreeSetNotice(null);
     setNotice(null);
@@ -245,7 +254,7 @@ export default function ExamBuilder({initialMode, initialQuestion, onReview, onS
           : "선택하신 카테고리에 맞는 예시 문항을 불러왔습니다.",
       );
     } catch (err) {
-      setNotice(err instanceof Error ? err.message : "문항 생성에 실패했습니다.");
+      setNotice((err instanceof Error ? err.message : "문항 생성에 실패했습니다.")+(question?" · 이전 문항은 유지됩니다.":""));
     } finally {
       setLoading(false);
     }
@@ -268,6 +277,7 @@ export default function ExamBuilder({initialMode, initialQuestion, onReview, onS
 
   /* 변형문제: 순차 호출로 무료 API 동시 요청 부담을 줄이고 성공 결과를 보존 */
   const runTransform = async (settings: TransformSettings[], retryIndices?: number[]) => {
+    stopRef.current=false;
     setBatch(settings);
     if (!retryIndices) setActiveBatch(0);
     setRequestedTransform(settings[0]);
@@ -287,6 +297,7 @@ export default function ExamBuilder({initialMode, initialQuestion, onReview, onS
     setBatchProgress(results.length);
     try {
       for (const index of indices) {
+        if(stopRef.current){errors.push(...indices.slice(indices.indexOf(index)).map(index=>({index,message:"사용자 중단으로 미실행"})));setBatchErrors([...errors]);break;}
         try {
           const prior = results.filter(r=>settings[r.index].area===settings[index].area && settings[r.index].categoryKey===settings[index].categoryKey && settings[r.index].subType===settings[index].subType).map(r=>({instruction:r.question.instruction, passage:r.question.passage, choices:r.question.choices, modelAnswer:r.question.modelAnswer}));
           const {question:q} = await transformQuestion({...settings[index], previousVariants:prior});
@@ -403,7 +414,7 @@ export default function ExamBuilder({initialMode, initialQuestion, onReview, onS
 
       {step !== "home" && <>
         <div className="studio-workspace-controls print:hidden">
-          <span className="text-sm font-semibold text-slate-600">출제 조건과 결과를 한 화면에서 작업하세요.</span>
+          <span className="text-sm font-semibold text-slate-600">{initialQuestion?"보관 문항 편집 · 변경 후 문항 저장":storageWarning||"현재 브라우저에 작업 자동 임시저장"}</span>{mode=== "generate"&&<><button className="rounded border bg-white px-2 py-1 text-xs" disabled={loading} onClick={savePreset}>조건 저장</button><button className="rounded border bg-white px-2 py-1 text-xs" disabled={loading} onClick={loadPreset}>조건 불러오기</button></>}
           <label className="studio-split-size text-xs text-slate-600">조건 영역 <select aria-label="조건 영역 너비" value={split} onChange={e=>setSplit(e.target.value)} className="rounded border bg-white px-2 py-1"><option value="34">좁게</option><option value="38">기본</option><option value="45">넓게</option></select></label>
           <button type="button" aria-expanded={!wide} onClick={()=>setWide(v=>!v)} className="rounded-lg border border-teal-200 bg-white px-3 py-2 text-sm font-bold text-teal-800">{wide?'출제 조건 열기':'결과 화면 확대'}</button>
         </div>
@@ -476,7 +487,7 @@ export default function ExamBuilder({initialMode, initialQuestion, onReview, onS
               <div className="rounded-2xl border border-slate-200 bg-white p-5 print:hidden">
                 <div className="flex flex-wrap items-center gap-2"><button disabled={loading} onClick={handleBackToSelect} className="rounded-lg border px-3 py-2 text-sm disabled:opacity-40">← 출제 조건 수정</button><b className="text-teal-800">{batchProgress} / {batch.length}문항 생성 {loading ? "중" : batchErrors.length ? "중단" : "완료"}</b></div>
                 <progress className="mt-3 h-2 w-full accent-teal-700" value={batchProgress} max={batch.length}/>
-                {loading && <p role="status" className="mt-2 text-sm text-slate-500">문항을 순차 생성하고 있습니다.</p>}
+                {loading && <p role="status" className="mt-2 text-sm text-slate-500">문항을 순차 생성하고 있습니다. <button className="underline" onClick={()=>{stopRef.current=true;setNotice("현재 요청 완료 후 중단합니다.")}}>다음 요청 중단</button></p>}
                 {!loading && batchErrors.length>0 && <div className="mt-3 text-sm text-amber-800">{batchErrors.map(e=><p key={e.index}>{e.index+1}번: {e.message}</p>)}<button className="mt-2 rounded-lg border px-3 py-2" onClick={()=>void runTransform(batch,batchErrors.map(e=>e.index))}>실패·미실행 문항만 다시 생성</button></div>}
                 {!loading && batchResults.length>0 && onSave && <button className="mt-3 rounded-lg bg-teal-700 px-3 py-2 text-sm text-white" onClick={()=>{const count=batchResults.filter(r=>onSave(r.question)).length;showToast(`${count}/${batchResults.length}문항 저장 완료`)}}>생성 문항 전체 저장</button>}
               </div>
@@ -528,7 +539,7 @@ export default function ExamBuilder({initialMode, initialQuestion, onReview, onS
                   />
                 ) : (
                   <div className="space-y-12">
-                    {setQuestions.map((sq, idx) => (
+                    {setQuestions.length>0&&onSave&&<button className="rounded-lg bg-teal-700 px-3 py-2 text-sm text-white print:hidden" onClick={()=>{const count=setQuestions.filter(q=>onSave(q)).length;showToast(`${count}/${setQuestions.length}문항 저장 완료`)}}>3종 세트 전체 저장</button>}{setQuestions.map((sq, idx) => (
                       <div key={sq.id}>
                         <PreviewPanel
                           question={sq}
