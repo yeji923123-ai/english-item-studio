@@ -1,4 +1,4 @@
-import { aiErrorResponse, callGeminiRaw, isAiEnabled } from '../../lib/aiGenerator';
+import { aiErrorResponse, callGeminiRaw, isAiEnabled, verifyMarked } from '../../lib/aiGenerator';
 import { linkedAnswerKind, validateLinkedRevision } from '../../lib/answerOrder';
 import { CHOICE_MARKS, type Question } from '../../lib/types';
 export const maxDuration = 260;
@@ -19,6 +19,6 @@ export async function POST(request: Request) {
     const revised:Question={...q, choiceAnalysis:undefined, answerEvidence:undefined, reviewStatus:"draft", passage:raw.passage.trim(),boxContent:kind==='insertion'?raw.boxContent.trim():q.boxContent, choices:raw.choices.map(c=>c.trim()),answer:raw.answer,explanation:raw.explanation.trim(),translation:raw.translation.trim(),vocabulary:raw.vocabulary.trim()};
     const failure=validateLinkedRevision(q,revised,target);
     if(failure) return Response.json({error:failure+' 원본을 유지합니다.'},{status:422});
-    return Response.json({question:revised});
+    return Response.json({question:await verifyMarked(revised)});
   } catch(err) { return aiErrorResponse(err,'reposition-answer'); }
 }

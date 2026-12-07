@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { passageParts, stripUnderlineTags } from "../lib/passageMarkup";
+import { cleanChoiceAnalysis } from "../lib/choiceAnalysis";
 import EditorialPanel from "./EditorialPanel";
 import StudioIcon from "./StudioIcon";
 import EditableText from "./EditableText";
@@ -77,7 +79,7 @@ function buildHwpHtml(q: Question, includeAnswer: boolean) {
       `<p style="${font}"><b>[해설]</b><br>${escapeHtml(q.explanation)}</p>` +
       (q.answerEvidence ? `<p style="${font}"><b>[정답 근거]</b> ${escapeHtml(q.answerEvidence)}</p>` : "") +
       (q.intent ? `<p style="${font}"><b>[출제 의도]</b> ${escapeHtml(q.intent)}</p>` : "") +
-      (q.choiceAnalysis?.map((v,i)=>`<p style="${font}">${CHOICE_MARKS[i]} ${escapeHtml(v)}</p>`).join("") ?? "") +
+      (q.choiceAnalysis?.map((v,i)=>`<p style="${font}">${CHOICE_MARKS[i]} ${escapeHtml(cleanChoiceAnalysis(v))}</p>`).join("") ?? "") +
       (q.translation ? `<p style="${font}"><b>[해석]</b><br>${escapeHtml(q.translation)}</p>` : "") +
       (q.vocabulary ? `<p style="${font}"><b>[어휘]</b> ${escapeHtml(q.vocabulary)}</p>` : "") +
       `</div>`
@@ -88,7 +90,7 @@ function buildHwpHtml(q: Question, includeAnswer: boolean) {
     `<p style="${font}"><b>1. ${escapeHtml(q.instruction)}</b></p>` +
     boxHtml +
     `<table border="1" cellspacing="0" cellpadding="8" style="border-collapse:collapse;width:100%;border:1px solid #000;margin-bottom:10pt;">` +
-    `<tr><td style="${font}">${passageLabel}${escapeHtml(q.passage)}</td></tr></table>` +
+    `<tr><td style="${font}">${passageLabel}${passageParts(q).map(p=>p.underline?`<u>${escapeHtml(p.text)}</u>`:escapeHtml(p.text)).join("")}</td></tr></table>` +
     choices +
     answer +
     `</body></html>`
@@ -106,7 +108,7 @@ function buildPlainText(q: Question, includeAnswer: boolean) {
   }
 
   lines.push(
-    q.area === "listening" ? `[Listening Script]\n${q.passage}` : q.passage,
+    q.area === "listening" ? `[Listening Script]\n${stripUnderlineTags(q.passage)}` : stripUnderlineTags(q.passage),
     "",
     ...(q.format === "constructed"
       ? ["답: ______________________________"]
@@ -126,7 +128,7 @@ function buildPlainText(q: Question, includeAnswer: boolean) {
     );
     if(q.answerEvidence) lines.push("[정답 근거]",q.answerEvidence);
     if(q.intent) lines.push("[출제 의도]",q.intent);
-    if(q.choiceAnalysis?.length) lines.push("[선지별 풀이]",...q.choiceAnalysis.map((v,i)=>`${CHOICE_MARKS[i]} ${v}`));
+    if(q.choiceAnalysis?.length) lines.push("[선지별 풀이]",...q.choiceAnalysis.map((v,i)=>`${CHOICE_MARKS[i]} ${cleanChoiceAnalysis(v)}`));
     if (q.translation) lines.push("", "[해석]", q.translation);
     if (q.vocabulary) {
       lines.push("", `[어휘] ${q.vocabulary}`);
@@ -485,9 +487,7 @@ export default function PreviewPanel({
             onChange={(v) => update({ passage: v })}
             readOnly={studentMode}
             renderDisplay={
-              studentMode
-                ? undefined
-                : (v) => renderHighlighted(v, vocabLevel, extraSet, ignoredWords, glossMap)
+              (v) => passageParts({...q,passage:v}).map((p,i) => p.underline ? <u key={i}>{p.text}</u> : <span key={i}>{studentMode?p.text:renderHighlighted(p.text, vocabLevel, extraSet, ignoredWords, glossMap)}</span>)
             }
             multiline
             className="font-serif text-[16px] leading-[1.85] text-slate-900 whitespace-pre-line"
@@ -719,12 +719,12 @@ export default function PreviewPanel({
             {!studentMode && candidate && candidate.original===q && <div className="mt-3 rounded-lg border border-teal-300 bg-white p-4 space-y-3 print:hidden">
               <p className="font-bold text-teal-900">수정 결과 확인 · 정답 {CHOICE_MARKS[q.answer]} → {CHOICE_MARKS[candidate.revised.answer]}</p>
               <p className="text-xs text-slate-600">번호와 지문 구조 검사를 통과했습니다. 정답 유일성과 해석의 정확성을 직접 확인한 후 적용하세요.</p>
-              {([['기존 문항',q],['수정 문항',candidate.revised]] as const).map(([label,item])=><div key={label} className="rounded border p-3 text-sm whitespace-pre-wrap"><p className="font-bold mb-2">{label}</p>{item.boxContent && <p className="mb-2">[제시문] {item.boxContent}</p>}<p>{item.passage}</p><p className="mt-2">{item.choices.map((c,i)=>`${CHOICE_MARKS[i]} ${stripMark(c)}`).join('\n')}</p><p className="mt-2">[정답] {CHOICE_MARKS[item.answer]}</p><p>[해설] {item.explanation}</p><p>[해석] {item.translation}</p></div>)}
+              {([['기존 문항',q],['수정 문항',candidate.revised]] as const).map(([label,item])=><div key={label} className="rounded border p-3 text-sm whitespace-pre-wrap"><p className="font-bold mb-2">{label}</p>{item.boxContent && <p className="mb-2">[제시문] {item.boxContent}</p>}<p>{passageParts(item).map((p,i)=>p.underline?<u key={i}>{p.text}</u>:<span key={i}>{p.text}</span>)}</p><p className="mt-2">{item.choices.map((c,i)=>`${CHOICE_MARKS[i]} ${stripMark(c)}`).join('\n')}</p><p className="mt-2">[정답] {CHOICE_MARKS[item.answer]}</p><p>[해설] {item.explanation}</p><p>[해석] {item.translation}</p></div>)}
               <div className="flex gap-2"><button type="button" className="rounded bg-teal-700 px-4 py-2 text-white text-sm font-bold" onClick={()=>{onChange(candidate.revised);setGlosses([]);setCandidate(null);onToast('수정 문항을 적용했습니다.');}}>수정 적용</button><button type="button" className="rounded border px-4 py-2 text-sm" onClick={()=>setCandidate(null)}>원본 유지</button></div>
             </div>}
             {q.answerEvidence && <div className="mt-3 text-sm"><b>[정답 근거]</b><p className="whitespace-pre-wrap">{q.answerEvidence}</p></div>}
             {q.intent && <div className="mt-3 text-sm"><b>[출제 의도]</b><p>{q.intent}</p></div>}
-            {!!q.choiceAnalysis?.length && <div className="mt-3 space-y-1 text-sm"><b>[선지별 풀이]</b>{q.choiceAnalysis.map((v,i)=><p key={i}>{CHOICE_MARKS[i]} {v}</p>)}</div>}
+            {!!q.choiceAnalysis?.length && <div className="mt-3 space-y-1 text-sm"><b>[선지별 풀이]</b>{q.choiceAnalysis.map((v,i)=><p key={i}>{CHOICE_MARKS[i]} {cleanChoiceAnalysis(v)}</p>)}</div>}
             <div className="mt-3.5 border-t border-teal-200/60 pt-3">
               <p className="mb-1 text-sm font-bold text-teal-950">[해석]</p>
               <EditableText value={q.translation ?? ""} onChange={v => update({translation:v})} readOnly={studentMode} multiline className="text-sm leading-relaxed text-slate-800 whitespace-pre-line" />
@@ -767,16 +767,19 @@ export default function PreviewPanel({
         </p>
       )}
 
-      <section className="mt-6 rounded-2xl border border-slate-200 bg-white p-4 space-y-3 print:hidden">
-        <h3 className="text-sm font-bold text-slate-700">문항 관리</h3><label className="text-sm">검토 상태 <select className="border rounded p-1" value={q.reviewStatus??"draft"} onChange={e=>onChange({...q,reviewStatus:e.target.value as Question["reviewStatus"]})}><option value="draft">초안</option><option value="reviewing">검토 중</option><option value="approved">개발자 검토 완료</option></select></label>
-        <div className="flex flex-wrap gap-2">
-          {onSave&&<button className="rounded-lg bg-teal-700 text-white px-4 py-2 text-sm font-bold flex items-center gap-2" onClick={()=>onSave(q)}><StudioIcon name="archive" size={16}/>문항 저장</button>}
-          {onReview&&<button className="rounded-lg border px-4 py-2 text-sm font-bold flex items-center gap-2" onClick={()=>onReview(q)}><StudioIcon name="all" size={16}/>문항 검토</button>}
-          {onPaper&&<button className="rounded-lg border px-4 py-2 text-sm font-bold flex items-center gap-2" onClick={()=>onPaper(q)}><StudioIcon name="paper" size={16}/>문제지에 추가</button>}
-        </div>
-        {onGenerateSet&&<details className="studio-details"><summary>추가 문항 개발</summary><button disabled={generatingSet} onClick={onGenerateSet} className="mt-2 rounded-lg border px-3 py-2 text-sm flex items-center gap-2"><StudioIcon name="transform" size={16}/>{generatingSet?"생성 중...":"이 지문으로 내신 변형 3종 세트 생성"}</button></details>}
-        <details className="studio-details"><summary>복사 및 내보내기</summary><div className="flex flex-wrap gap-2 mt-2"><button onClick={handleCopyHwp} className="rounded-lg border px-3 py-2 text-sm flex items-center gap-2"><StudioIcon name="transform" size={16}/>한글(HWP) 서식 복사</button><button onClick={()=>window.print()} className="rounded-lg border px-3 py-2 text-sm flex items-center gap-2"><StudioIcon name="paper" size={16}/>인쇄 / PDF 저장</button></div></details>
-      </section>
+      {!studentMode && <section className="mt-6 rounded-2xl border border-teal-200 bg-white p-5 shadow-sm space-y-5 print:hidden">
+        <div><h3 className="text-lg font-bold text-slate-900">문항 관리</h3><p className="mt-1 text-sm text-slate-500">개발한 문항을 저장하고 검토하거나 평가 자료로 활용하세요.</p></div>
+        <div><p className="mb-2 text-sm font-semibold text-slate-700">검토 상태</p><div className="grid grid-cols-1 gap-1 rounded-xl bg-slate-100 p-1 sm:grid-cols-3" role="group" aria-label="검토 상태">{([['draft','초안'],['reviewing','검토 중'],['approved','개발자 검토 완료']] as const).map(([value,label])=><button key={value} type="button" aria-pressed={(q.reviewStatus??'draft')===value} onClick={()=>onChange({...q,reviewStatus:value})} className={`rounded-lg px-2 py-3 text-sm font-semibold ${(q.reviewStatus??'draft')===value?'bg-white text-teal-800 shadow-sm ring-1 ring-teal-200':'text-slate-600 hover:bg-white/70'}`}>{label}</button>)}</div></div>
+        <div className="border-t border-slate-100 pt-4"><h4 className="mb-3 text-sm font-bold text-slate-700">문항 관리 및 활용</h4><div className="grid gap-2 sm:grid-cols-3">
+          {onSave&&<button className="rounded-xl border border-teal-200 px-3 py-4 text-sm font-bold text-teal-800 hover:bg-teal-50 flex flex-col items-center gap-2" onClick={()=>onSave(q)}><StudioIcon name="archive" size={22}/>문항 저장<span className="text-xs font-normal text-slate-500">보관함에 저장</span></button>}
+          {onReview&&<button className="rounded-xl bg-teal-700 px-3 py-4 text-sm font-bold text-white hover:bg-teal-800 flex flex-col items-center gap-2" onClick={()=>onReview(q)}><StudioIcon name="all" size={22}/>문항 검토<span className="text-xs font-normal text-teal-100">통합 품질 검수</span></button>}
+          {onPaper&&<button className="rounded-xl border border-teal-200 px-3 py-4 text-sm font-bold text-teal-800 hover:bg-teal-50 flex flex-col items-center gap-2" onClick={()=>onPaper(q)}><StudioIcon name="paper" size={22}/>문제지에 추가<span className="text-xs font-normal text-slate-500">평가 자료 구성</span></button>}
+        </div></div>
+        {onGenerateSet&&<div className="border-t border-slate-100 pt-4"><h4 className="mb-3 text-sm font-bold text-slate-700">추가 문항 개발</h4><button disabled={generatingSet} onClick={onGenerateSet} className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-4 text-left text-sm font-semibold flex items-center gap-3 hover:bg-teal-50 disabled:opacity-50"><StudioIcon name="transform" size={22}/><span>{generatingSet?"생성 중...":"이 지문으로 내신 변형 3종 세트 생성"}</span></button></div>}
+        <div className="border-t border-slate-100 pt-4"><h4 className="mb-3 text-sm font-bold text-slate-700">복사 및 내보내기</h4><div className="grid gap-2 sm:grid-cols-2"><button onClick={handleCopyHwp} className="rounded-xl border border-slate-200 px-3 py-4 text-sm font-semibold flex flex-col items-center gap-2 hover:bg-slate-50"><StudioIcon name="transform" size={22}/>한글(HWP) 서식 복사</button><button onClick={()=>window.print()} className="rounded-xl border border-slate-200 px-3 py-4 text-sm font-semibold flex flex-col items-center gap-2 hover:bg-slate-50"><StudioIcon name="paper" size={22}/>인쇄 / PDF 저장</button></div></div>
+      </section>}
+      {!studentMode && (onSave||onReview||onPaper) && <div className="sticky bottom-2 z-20 mt-4 rounded-xl border border-teal-200 bg-white/95 p-2 shadow-lg backdrop-blur print:hidden"><div className="flex flex-wrap items-center justify-between gap-2"><span className="px-2 text-xs font-semibold text-slate-600">문항 작업 · {q.reviewStatus==='approved'?'검토 완료':q.reviewStatus==='reviewing'?'검토 중':'초안'}</span><div className="flex flex-wrap gap-1">{onSave&&<button className="rounded-lg border border-slate-200 px-3 py-3 text-xs font-bold" onClick={()=>onSave(q)}>저장</button>}{onReview&&<button className="rounded-lg bg-teal-700 px-3 py-3 text-xs font-bold text-white" onClick={()=>onReview(q)}>문항 검토</button>}{onPaper&&<button className="rounded-lg border border-slate-200 px-3 py-3 text-xs font-bold" onClick={()=>onPaper(q)}>문제지 추가</button>}</div></div></div>}
+
     </div>
   );
 }
