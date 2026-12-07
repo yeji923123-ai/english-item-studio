@@ -105,8 +105,6 @@ function SelectedCategoryBar({
 export default function ExamBuilder({initialMode, initialQuestion, onReview, onSave, onPaper}: {initialMode?: "generate" | "transform"; initialQuestion?: Question; onReview?: (q: Question) => void; onSave?: (q: Question) => boolean; onPaper?: (q: Question) => void}) {
   /* ── 화면 단계: 1) 첫 화면(모드 탭) → 2) 입력/카테고리 선택 → 3) 문항 결과 ── */
   const [step, setStep] = useState<"home" | "select" | "result">(initialQuestion ? "result" : initialMode ? "select" : "home");
-  const [wide, setWide] = useState(false);
-  const [split, setSplit] = useState("38");
   const [activeBatch, setActiveBatch] = useState(0);
   const resultPaneRef = useRef<HTMLElement>(null);
   const [mode, setMode] = useState<"generate" | "transform">(initialMode ?? "generate");
@@ -154,8 +152,6 @@ export default function ExamBuilder({initialMode, initialQuestion, onReview, onS
   const draftStateRef=useRef(draftState);draftStateRef.current=draftState;
   useEffect(()=>{if(!initialQuestion){try{const d=JSON.parse(localStorage.getItem(draftKey)||'null');if(d){setArea(d.area??'');setLevel(d.level??'');setDifficulty(d.difficulty??'');setCategoryKey(d.categoryKey??'');setSubType(d.subType??'');setGrammarTargets(d.grammarTargets??[]);setTopicSelect(d.topicSelect??'');setCustomTopic(d.customTopic??'');setTSourceText(d.tSourceText??'');setTArea(d.tArea??'');setTCategoryKey(d.tCategoryKey??'');setTSubType(d.tSubType??'');setTGrammarTargets(d.tGrammarTargets??[]);setTDifficulty(d.tDifficulty??'');setPlans(d.plans??[]);setQuestion(d.question??null);setBatch(d.batch??[]);setBatchResults(d.batchResults??[]);setBatchErrors((d.batch??[]).map((_:unknown,i:number)=>i).filter((i:number)=>!(d.batchResults??[]).some((r:{index:number})=>r.index===i)).map((index:number)=>({index,message:'미완료 문항'})));setBatchProgress(d.batchResults?.length??0);setRequested(d.requested??null);setRequestedTransform(d.requestedTransform??null);setSetQuestions(d.setQuestions??[]);setStep(d.question||d.batch?.length?'result':'select');}}catch{setStorageWarning('임시저장 데이터를 읽지 못했습니다.');}}setRestored(true);},[draftKey,initialQuestion]);
   useEffect(()=>{if(!restored||initialQuestion)return;try{localStorage.setItem(draftKey,JSON.stringify(draftStateRef.current));}catch{setStorageWarning('임시저장 실패: 저장 공간을 확인하세요.');}},[restored,initialQuestion,draftKey,area,level,difficulty,categoryKey,subType,grammarTargets,topicSelect,customTopic,tSourceText,tArea,tCategoryKey,tSubType,tGrammarTargets,tDifficulty,plans,question,batch,batchResults,batchErrors,requested,requestedTransform,setQuestions,step]);
-  function savePreset(){try{localStorage.setItem('studio-preset-v1',JSON.stringify({area,level,difficulty,categoryKey,subType,grammarTargets,topicSelect,customTopic}));showToast('출제 조건을 저장했습니다.');}catch{setStorageWarning('조건 저장 실패');}}
-  function loadPreset(){try{const d=JSON.parse(localStorage.getItem('studio-preset-v1')||'null');if(!d){showToast('저장된 조건이 없습니다.');return;}setArea(d.area);setLevel(d.level);setDifficulty(d.difficulty);setCategoryKey(d.categoryKey);setSubType(d.subType);setGrammarTargets(d.grammarTargets);setTopicSelect(d.topicSelect);setCustomTopic(d.customTopic);showToast('출제 조건을 불러왔습니다.');}catch{setStorageWarning('조건 불러오기 실패');}}
   /* ── 토스트 ── */
   const [toast, setToast] = useState<string | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -352,7 +348,6 @@ export default function ExamBuilder({initialMode, initialQuestion, onReview, onS
 
   /** 결과 화면 → 카테고리 선택 화면으로 돌아가기 (카테고리는 공란으로 초기화) */
   const handleBackToSelect = () => {
-    setWide(false);
   };
 
   return (
@@ -414,11 +409,9 @@ export default function ExamBuilder({initialMode, initialQuestion, onReview, onS
 
       {step !== "home" && <>
         <div className="studio-workspace-controls print:hidden">
-          <span className="text-sm font-semibold text-slate-600">{initialQuestion?"보관 문항 편집 · 변경 후 문항 저장":storageWarning||"현재 브라우저에 작업 자동 임시저장"}</span>{mode=== "generate"&&<><button className="rounded border bg-white px-2 py-1 text-xs" disabled={loading} onClick={savePreset}>조건 저장</button><button className="rounded border bg-white px-2 py-1 text-xs" disabled={loading} onClick={loadPreset}>조건 불러오기</button></>}
-          <label className="studio-split-size text-xs text-slate-600">조건 영역 <select aria-label="조건 영역 너비" value={split} onChange={e=>setSplit(e.target.value)} className="rounded border bg-white px-2 py-1"><option value="34">좁게</option><option value="38">기본</option><option value="45">넓게</option></select></label>
-          <button type="button" aria-expanded={!wide} onClick={()=>setWide(v=>!v)} className="rounded-lg border border-teal-200 bg-white px-3 py-2 text-sm font-bold text-teal-800">{wide?'출제 조건 열기':'결과 화면 확대'}</button>
+          <span className="text-sm font-semibold text-slate-600">{initialQuestion?"보관 문항 편집 · 변경 후 문항 저장":storageWarning||"현재 브라우저에 작업 자동 임시저장"}</span>
         </div>
-        <div className={`studio-workspace ${wide?'studio-workspace-wide':''} studio-split-${split}`}>
+        <div className="studio-workspace">
           <aside className="studio-settings-pane print:hidden" aria-label="출제 조건">
             <fieldset disabled={loading||generatingSet} className="min-w-0">
               {mode === "generate" ? (
