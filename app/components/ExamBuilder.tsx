@@ -64,7 +64,7 @@ function SelectedCategoryBar({
           disabled={loading}
           className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
         >
-          ← 카테고리 다시 선택
+          ← 출제 조건 보기
         </button>
 
         <div className="flex flex-1 flex-wrap items-center gap-2">
@@ -105,6 +105,10 @@ function SelectedCategoryBar({
 export default function ExamBuilder({initialMode, initialQuestion, onReview, onSave, onPaper}: {initialMode?: "generate" | "transform"; initialQuestion?: Question; onReview?: (q: Question) => void; onSave?: (q: Question) => boolean; onPaper?: (q: Question) => void}) {
   /* ── 화면 단계: 1) 첫 화면(모드 탭) → 2) 입력/카테고리 선택 → 3) 문항 결과 ── */
   const [step, setStep] = useState<"home" | "select" | "result">(initialQuestion ? "result" : initialMode ? "select" : "home");
+  const [wide, setWide] = useState(false);
+  const [split, setSplit] = useState("38");
+  const [activeBatch, setActiveBatch] = useState(0);
+  const resultPaneRef = useRef<HTMLElement>(null);
   const [mode, setMode] = useState<"generate" | "transform">(initialMode ?? "generate");
 
   /* ── 문항 생성 출제 조건 state (기본값은 항상 공란) ── */
@@ -229,6 +233,7 @@ export default function ExamBuilder({initialMode, initialQuestion, onReview, onS
     setThreeSetNotice(null);
     setNotice(null);
     setStep("result");
+    resultPaneRef.current?.scrollTo({top:0});
     setLoading(true);
     try {
       const { question: q, notice: n } = await generateQuestion(settings);
@@ -264,6 +269,7 @@ export default function ExamBuilder({initialMode, initialQuestion, onReview, onS
   /* 변형문제: 순차 호출로 무료 API 동시 요청 부담을 줄이고 성공 결과를 보존 */
   const runTransform = async (settings: TransformSettings[], retryIndices?: number[]) => {
     setBatch(settings);
+    if (!retryIndices) setActiveBatch(0);
     setRequestedTransform(settings[0]);
     setRequested(null);
     setQuestion(null);
@@ -271,6 +277,7 @@ export default function ExamBuilder({initialMode, initialQuestion, onReview, onS
     setThreeSetNotice(null);
     setNotice(null);
     setStep("result");
+    resultPaneRef.current?.scrollTo({top:0});
     setLoading(true);
     const indices = retryIndices ?? settings.map((_,i)=>i);
     const results = retryIndices ? [...batchResults] : [];
@@ -334,16 +341,11 @@ export default function ExamBuilder({initialMode, initialQuestion, onReview, onS
 
   /** 결과 화면 → 카테고리 선택 화면으로 돌아가기 (카테고리는 공란으로 초기화) */
   const handleBackToSelect = () => {
-    if (mode === "transform") {
-      // 원문과 출제 목록을 유지하여 수정 후 재출제 가능
-    } else {
-      resetSelections();
-    }
-    setStep("select");
+    setWide(false);
   };
 
   return (
-    <div className="mx-auto max-w-7xl p-5 md:p-9 print:block print:p-0 print:bg-white">
+    <div className="studio-authoring mx-auto max-w-[1800px] p-4 md:p-6 print:block print:p-0 print:bg-white">
       <div className="mb-6 print:hidden">
         <p className="text-xs font-bold tracking-widest text-teal-700">ASSESSMENT WORKSPACE</p>
         <h1 className="mt-2 text-3xl font-bold tracking-tight">{mode === "generate" ? "신규 문항 출제" : "변형문제 출제"}</h1>
@@ -399,11 +401,15 @@ export default function ExamBuilder({initialMode, initialQuestion, onReview, onS
         </section>
       )}
 
-      {step === "select" && (
-        /* ── 화면 2: 선택한 모드의 설정/입력 페이지 ── */
-        <section className="print:hidden">
-          <div className="grid gap-5 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
-            <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+      {step !== "home" && <>
+        <div className="studio-workspace-controls print:hidden">
+          <span className="text-sm font-semibold text-slate-600">출제 조건과 결과를 한 화면에서 작업하세요.</span>
+          <label className="studio-split-size text-xs text-slate-600">조건 영역 <select aria-label="조건 영역 너비" value={split} onChange={e=>setSplit(e.target.value)} className="rounded border bg-white px-2 py-1"><option value="34">좁게</option><option value="38">기본</option><option value="45">넓게</option></select></label>
+          <button type="button" aria-expanded={!wide} onClick={()=>setWide(v=>!v)} className="rounded-lg border border-teal-200 bg-white px-3 py-2 text-sm font-bold text-teal-800">{wide?'출제 조건 열기':'결과 화면 확대'}</button>
+        </div>
+        <div className={`studio-workspace ${wide?'studio-workspace-wide':''} studio-split-${split}`}>
+          <aside className="studio-settings-pane print:hidden" aria-label="출제 조건">
+            <fieldset disabled={loading||generatingSet} className="min-w-0">
               {mode === "generate" ? (
                 <SettingsPanel
                   area={area}
@@ -445,26 +451,12 @@ export default function ExamBuilder({initialMode, initialQuestion, onReview, onS
                   onTransform={handleTransform}
                 />
               )}
-            </div>
-            <aside className="space-y-4">
-              <section className="rounded-2xl border border-slate-200 bg-white p-5">
-                <h2 className="text-lg font-bold">개발 절차</h2>
-                <ol className="mt-4 space-y-4 text-sm text-slate-600">
-                  <li><b className="text-teal-700">01</b> · 출제 조건 설정</li>
-                  <li><b className="text-teal-700">02</b> · AI 문항 생성</li>
-                  <li><b className="text-teal-700">03</b> · 문항 편집 및 정답 확인</li>
-                  <li><b className="text-teal-700">04</b> · 통합 검수 및 최종 확정</li>
-                </ol>
-              </section>
-
-            </aside>
-          </div>
-        </section>
-      )}
-
-      {step === "result" && (
-        /* ── 화면 3: 문항 결과 ── */
-        <div className="flex min-h-0 flex-1 flex-col print:block">
+            </fieldset>
+          </aside>
+          <section ref={resultPaneRef} className="studio-result-pane" aria-label="문항 개발 결과" aria-busy={loading}>
+            <div className="studio-result-heading print:hidden"><h2 className="text-lg font-bold text-slate-900">개발 결과</h2><span className="text-xs text-slate-500">{loading?'생성 중':question||batchResults.length?'문항 편집 가능':'출제 대기'}</span></div>
+            {step === "select" && <PreviewPanel question={null} loading={false} requested={null} onChange={()=>{}} onToast={showToast}/>}
+            {step === "result" && <div className="min-w-0 print:block">
           {!(mode==="transform" && batch.length>0) && <SelectedCategoryBar
             mode={mode}
             generateSettings={requested}
@@ -473,7 +465,7 @@ export default function ExamBuilder({initialMode, initialQuestion, onReview, onS
             onBack={handleBackToSelect}
             onRegenerate={handleRegenerate}
           />}
-          <section className="py-5 print:p-0">
+          <section className="py-3 print:p-0">
             {notice && (
               <div className="mx-auto mb-4 w-full max-w-[840px] rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900 print:hidden">
                 {notice}
@@ -488,7 +480,8 @@ export default function ExamBuilder({initialMode, initialQuestion, onReview, onS
                 {!loading && batchErrors.length>0 && <div className="mt-3 text-sm text-amber-800">{batchErrors.map(e=><p key={e.index}>{e.index+1}번: {e.message}</p>)}<button className="mt-2 rounded-lg border px-3 py-2" onClick={()=>void runTransform(batch,batchErrors.map(e=>e.index))}>실패·미실행 문항만 다시 생성</button></div>}
                 {!loading && batchResults.length>0 && onSave && <button className="mt-3 rounded-lg bg-teal-700 px-3 py-2 text-sm text-white" onClick={()=>{const count=batchResults.filter(r=>onSave(r.question)).length;showToast(`${count}/${batchResults.length}문항 저장 완료`)}}>생성 문항 전체 저장</button>}
               </div>
-              {!loading && batchResults.map(r=><PreviewPanel key={r.question.id} question={r.question} questionNumber={r.index+1} loading={false} requested={null} onChange={q=>setBatchResults(prev=>prev.map(x=>x.index===r.index?{...x,question:q}:x))} onToast={showToast} onSave={q=>{if(onSave?.(q))showToast("문항을 저장했습니다.")}} onReview={onReview} onPaper={onPaper}/>)}
+              {!loading && batchResults.length>0 && <div className="studio-batch-nav print:hidden"><button type="button" disabled={activeBatch<=0} onClick={()=>setActiveBatch(i=>Math.max(0,i-1))}>← 이전</button><label className="text-sm font-semibold">문항 <select aria-label="결과 문항 선택" value={Math.min(activeBatch,batchResults.length-1)} onChange={e=>setActiveBatch(Number(e.target.value))}>{batchResults.map((r,i)=><option key={r.index} value={i}>{r.index+1}번 · {r.question.subType||r.question.categoryLabel}</option>)}</select></label><button type="button" disabled={activeBatch>=batchResults.length-1} onClick={()=>setActiveBatch(i=>Math.min(batchResults.length-1,i+1))}>다음 →</button></div>}
+              {!loading && batchResults.map((r,i)=><div key={r.question.id} className={i===Math.min(activeBatch,batchResults.length-1)?'':'studio-inactive-batch'}><PreviewPanel key={r.question.id} question={r.question} questionNumber={r.index+1} loading={false} requested={null} onChange={q=>setBatchResults(prev=>prev.map(x=>x.index===r.index?{...x,question:q}:x))} onToast={showToast} onSave={q=>{if(onSave?.(q))showToast("문항을 저장했습니다.")}} onReview={onReview} onPaper={onPaper}/></div>)}
             </section>}
             {!(mode==="transform" && batch.length>0) && (!notice || question || loading) && <PreviewPanel
               key={question?.id ?? "empty"}
@@ -555,8 +548,10 @@ export default function ExamBuilder({initialMode, initialQuestion, onReview, onS
               </section>
             )}
           </section>
+        </div>}
+          </section>
         </div>
-      )}
+      </>}
 
       {/* 토스트 알림 */}
       {toast && (

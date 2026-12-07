@@ -174,6 +174,7 @@ export default function PreviewPanel({
 }: PreviewPanelProps) {
   const [speaking, setSpeaking] = useState(false);
   const [showAnswer, setShowAnswer] = useState(true);
+  const [detailTab,setDetailTab] = useState<"all"|"question"|"translation"|"explanation"|"tools">("all");
   const [movingAnswer,setMovingAnswer] = useState(false);
   const [candidate,setCandidate] = useState<{original:Question; revised:Question}|null>(null);
   const currentQuestion = useRef(question);
@@ -306,7 +307,7 @@ export default function PreviewPanel({
   const isGrammar = q.categoryKey === "D" && q.area === "reading";
 
   return (
-    <div className="mx-auto w-full max-w-[840px]">
+    <div className="mx-auto w-full max-w-[840px] studio-preview" data-detail={studentMode?"all":detailTab}>
       {/* 상단 메타데이터 배지 툴바 */}
       <div className="mb-4 flex flex-wrap items-center gap-2 print:hidden">
         <span className="rounded-full bg-teal-100 px-3 py-1 text-xs font-bold text-teal-700">
@@ -349,7 +350,7 @@ export default function PreviewPanel({
               <input
                 type="checkbox"
                 checked={showAnswer}
-                onChange={(e) => setShowAnswer(e.target.checked)}
+                onChange={(e) => {setShowAnswer(e.target.checked);if(!e.target.checked&&(detailTab==="translation"||detailTab==="explanation"))setDetailTab("question");}}
                 className="h-4 w-4 accent-teal-600"
               />
               정답·해설 표시 (교사용)
@@ -391,9 +392,11 @@ export default function PreviewPanel({
         </div>
       </div>
 
+      {!studentMode && <div className="studio-preview-tabs print:hidden" role="group" aria-label="문항 상세 보기">{([['all','전체'],['question','문항'],['translation','해석'],['explanation','정답·해설'],['tools','편집·관리']] as const).map(([value,label])=><button key={value} type="button" aria-pressed={detailTab===value} onClick={()=>{setDetailTab(value);if(value==='translation'||value==='explanation')setShowAnswer(true)}}>{label}</button>)}</div>}
+      {!studentMode && (onSave||onReview||onPaper) && <div className="studio-quick-actions print:hidden"><span className="text-xs font-semibold text-slate-600">{q.reviewStatus==='approved'?'검토 완료':q.reviewStatus==='reviewing'?'검토 중':'초안'}</span>{onSave&&<button onClick={()=>onSave(q)}>저장</button>}{onReview&&<button className="studio-quick-primary" onClick={()=>onReview(q)}>문항 검토</button>}{onPaper&&<button onClick={()=>onPaper(q)}>문제지 추가</button>}</div>}
       {/* 실제 시험지 카드 */}
       <article className="exam-paper rounded-2xl border border-slate-300 bg-white px-10 py-9 shadow-[0_4px_24px_rgba(15,23,42,0.06)] print:rounded-none print:border-0 print:p-0 print:shadow-none">
-        <header className="mb-6 border-b-2 border-slate-900 pb-3">
+        <div className="studio-question-content"><header className="mb-6 border-b-2 border-slate-900 pb-3">
           <div className="flex items-end justify-between gap-4">
             <div>
               <p className="text-xs font-medium tracking-widest text-slate-500">
@@ -646,10 +649,11 @@ export default function PreviewPanel({
           </div>
         )}
 
+        </div>
         {/* 정답 및 해설 섹션 */}
         {answerVisible && (
-          <section className="mt-8 rounded-xl border border-teal-200 bg-teal-50/40 px-6 py-5 print:mt-8 print:rounded-none print:border-x-0 print:border-b-0 print:border-t print:border-dashed print:border-slate-400 print:bg-transparent print:px-0">
-            {q.format === "constructed" ? (
+          <section className="studio-answer-content mt-8 rounded-xl border border-teal-200 bg-teal-50/40 px-6 py-5 print:mt-8 print:rounded-none print:border-x-0 print:border-b-0 print:border-t print:border-dashed print:border-slate-400 print:bg-transparent print:px-0">
+            <div className="studio-explanation-content">{q.format === "constructed" ? (
               <div className="mb-4 space-y-3">
                 <div>
                   <p className="mb-1 text-sm font-bold text-teal-900 print:text-slate-900">[모범 답안]</p>
@@ -725,13 +729,14 @@ export default function PreviewPanel({
             {q.answerEvidence && <div className="mt-3 text-sm"><b>[정답 근거]</b><p className="whitespace-pre-wrap">{q.answerEvidence}</p></div>}
             {q.intent && <div className="mt-3 text-sm"><b>[출제 의도]</b><p>{q.intent}</p></div>}
             {!!q.choiceAnalysis?.length && <div className="mt-3 space-y-1 text-sm"><b>[선지별 풀이]</b>{q.choiceAnalysis.map((v,i)=><p key={i}>{CHOICE_MARKS[i]} {cleanChoiceAnalysis(v)}</p>)}</div>}
-            <div className="mt-3.5 border-t border-teal-200/60 pt-3">
+            </div>
+            <div className="studio-translation-content mt-3.5 border-t border-teal-200/60 pt-3">
               <p className="mb-1 text-sm font-bold text-teal-950">[해석]</p>
               <EditableText value={q.translation ?? ""} onChange={v => update({translation:v})} readOnly={studentMode} multiline className="text-sm leading-relaxed text-slate-800 whitespace-pre-line" />
               {!q.translation && <p className="text-xs text-slate-500 print:hidden">기존 문항에는 해석이 없을 수 있습니다. 직접 입력하세요.</p>}
             </div>
             {q.vocabulary && (
-              <div className="mt-3.5 border-t border-teal-200/60 pt-3">
+              <div className="studio-translation-content mt-3.5 border-t border-teal-200/60 pt-3">
                 <p className="text-xs font-bold text-slate-600 mb-1">[주요 어휘]</p>
                 <EditableText
                   value={q.vocabulary}
@@ -745,6 +750,7 @@ export default function PreviewPanel({
         )}
       </article>
 
+      <div className="studio-editing-content">
       {!studentMode && <EditorialPanel key={q.id} q={q} onChange={onChange}/>}
       {/* 어휘 수준 점검 (출제자 모드) */}
       {!studentMode && (
@@ -778,7 +784,7 @@ export default function PreviewPanel({
         {onGenerateSet&&<div className="border-t border-slate-100 pt-4"><h4 className="mb-3 text-sm font-bold text-slate-700">추가 문항 개발</h4><button disabled={generatingSet} onClick={onGenerateSet} className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-4 text-left text-sm font-semibold flex items-center gap-3 hover:bg-teal-50 disabled:opacity-50"><StudioIcon name="transform" size={22}/><span>{generatingSet?"생성 중...":"이 지문으로 내신 변형 3종 세트 생성"}</span></button></div>}
         <div className="border-t border-slate-100 pt-4"><h4 className="mb-3 text-sm font-bold text-slate-700">복사 및 내보내기</h4><div className="grid gap-2 sm:grid-cols-2"><button onClick={handleCopyHwp} className="rounded-xl border border-slate-200 px-3 py-4 text-sm font-semibold flex flex-col items-center gap-2 hover:bg-slate-50"><StudioIcon name="transform" size={22}/>한글(HWP) 서식 복사</button><button onClick={()=>window.print()} className="rounded-xl border border-slate-200 px-3 py-4 text-sm font-semibold flex flex-col items-center gap-2 hover:bg-slate-50"><StudioIcon name="paper" size={22}/>인쇄 / PDF 저장</button></div></div>
       </section>}
-      {!studentMode && (onSave||onReview||onPaper) && <div className="sticky bottom-2 z-20 mt-4 rounded-xl border border-teal-200 bg-white/95 p-2 shadow-lg backdrop-blur print:hidden"><div className="flex flex-wrap items-center justify-between gap-2"><span className="px-2 text-xs font-semibold text-slate-600">문항 작업 · {q.reviewStatus==='approved'?'검토 완료':q.reviewStatus==='reviewing'?'검토 중':'초안'}</span><div className="flex flex-wrap gap-1">{onSave&&<button className="rounded-lg border border-slate-200 px-3 py-3 text-xs font-bold" onClick={()=>onSave(q)}>저장</button>}{onReview&&<button className="rounded-lg bg-teal-700 px-3 py-3 text-xs font-bold text-white" onClick={()=>onReview(q)}>문항 검토</button>}{onPaper&&<button className="rounded-lg border border-slate-200 px-3 py-3 text-xs font-bold" onClick={()=>onPaper(q)}>문제지 추가</button>}</div></div></div>}
+      </div>
 
     </div>
   );
