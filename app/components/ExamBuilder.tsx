@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import SettingsPanel from "./SettingsPanel";
 import TransformPanel, { type TransformPlan } from "./TransformPanel";
 import PreviewPanel from "./PreviewPanel";
@@ -134,16 +134,7 @@ export default function ExamBuilder({initialMode, initialQuestion, onReview, onS
   const [generatingSet, setGeneratingSet] = useState(false);
   const [threeSetNotice, setThreeSetNotice] = useState<string | null>(null);
 
-  const [restored,setRestored]=useState(false);
-  const [storageWarning,setStorageWarning]=useState('');
   const stopRef=useRef(false);
-  const draftKey='studio-work-draft-v1-'+(initialMode??'generate');
-  // New-item entry always starts blank. Only transform work is automatically restored.
-  const autoDraft=initialMode==='transform'&&!initialQuestion;
-  const draftState={area,level,difficulty,categoryKey,subType,grammarTargets,topicSelect,customTopic,tSourceText,tArea,tCategoryKey,tSubType,tGrammarTargets,tDifficulty,plans,question,batch,batchResults,batchErrors,requested,requestedTransform,setQuestions,step};
-  const draftStateRef=useRef(draftState);draftStateRef.current=draftState;
-  useEffect(()=>{if(autoDraft){try{const d=JSON.parse(localStorage.getItem(draftKey)||'null');if(d){setArea(d.area??'');setLevel(d.level??'');setDifficulty(d.difficulty??'');setCategoryKey(d.categoryKey??'');setSubType(d.subType??'');setGrammarTargets(d.grammarTargets??[]);setTopicSelect(d.topicSelect??'');setCustomTopic(d.customTopic??'');setTSourceText(d.tSourceText??'');setTArea(d.tArea??'');setTCategoryKey(d.tCategoryKey??'');setTSubType(d.tSubType??'');setTGrammarTargets(d.tGrammarTargets??[]);setTDifficulty(d.tDifficulty??'');setPlans(d.plans??[]);setQuestion(d.question??null);setBatch(d.batch??[]);setBatchResults(d.batchResults??[]);setBatchErrors((d.batch??[]).map((_:unknown,i:number)=>i).filter((i:number)=>!(d.batchResults??[]).some((r:{index:number})=>r.index===i)).map((index:number)=>({index,message:'미완료 문항'})));setBatchProgress(d.batchResults?.length??0);setRequested(d.requested??null);setRequestedTransform(d.requestedTransform??null);setSetQuestions(d.setQuestions??[]);setStep(d.question||d.batch?.length?'result':'select');}}catch{setStorageWarning('임시저장 데이터를 읽지 못했습니다.');}}setRestored(true);},[draftKey,autoDraft]);
-  useEffect(()=>{if(!restored||!autoDraft)return;try{localStorage.setItem(draftKey,JSON.stringify(draftStateRef.current));}catch{setStorageWarning('임시저장 실패: 저장 공간을 확인하세요.');}},[restored,autoDraft,draftKey,area,level,difficulty,categoryKey,subType,grammarTargets,topicSelect,customTopic,tSourceText,tArea,tCategoryKey,tSubType,tGrammarTargets,tDifficulty,plans,question,batch,batchResults,batchErrors,requested,requestedTransform,setQuestions,step]);
   /* ── 토스트 ── */
   const [toast, setToast] = useState<string | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -397,7 +388,7 @@ export default function ExamBuilder({initialMode, initialQuestion, onReview, onS
 
       {step !== "home" && <>
         <div className="studio-workspace-controls print:hidden">
-          <span className="text-sm font-semibold text-slate-600">{initialQuestion?"보관 문항 편집 · 변경 후 문항 저장":mode==="generate"?"새 문항 출제 · 보관하려면 문항 저장":storageWarning||"현재 브라우저에 작업 자동 임시저장"}</span>
+          <span className="text-sm font-semibold text-slate-600">{initialQuestion?"보관 문항 편집 · 변경 후 문항 저장":mode==="generate"?"새 문항 출제 · 보관하려면 문항 저장":"새 변형문제 출제 · 보관하려면 문항 저장"}</span>
         </div>
         <div className="studio-workspace">
           <aside className="studio-settings-pane print:hidden" aria-label="출제 조건">
