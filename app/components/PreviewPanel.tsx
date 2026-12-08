@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { passageParts, stripUnderlineTags } from "../lib/passageMarkup";
+import { passageParts, stripUnderlineTags, validateMarkedQuestion } from "../lib/passageMarkup";
 import { cleanChoiceAnalysis } from "../lib/choiceAnalysis";
 import EditorialPanel from "./EditorialPanel";
 import StudioIcon from "./StudioIcon";
@@ -50,6 +50,8 @@ const cleanAchievementDesc = (s: string) => s.replace(/\s*\(연계 후보 · 교
 
 const stripMark = (s: string) => s.replace(/^[①②③④⑤]\s*/, "");
 
+function hasInlineChoices(q:Question){return q.format==="mcq"&&(q.categoryKey==="D"&&q.area==="reading"||q.subType==="문맥상 어휘 적절성")&&validateMarkedQuestion(q);}
+
 function buildHwpHtml(q: Question, includeAnswer: boolean) {
   const font = "font-family:'함초롬바탕','바탕',Batang,serif;font-size:10pt;line-height:165%;";
   const passageLabel = q.area === "listening" ? "<b>[Listening Script]</b><br>" : "";
@@ -62,7 +64,7 @@ function buildHwpHtml(q: Question, includeAnswer: boolean) {
   const choices =
     q.format === "constructed"
       ? `<p style="${font}">답: ______________________________________________</p>`
-      : q.choices
+      : hasInlineChoices(q) ? "" : q.choices
           .map((c, i) => `<p style="${font}margin:0 0 4pt 12pt;">${CHOICE_MARKS[i]} ${escapeHtml(stripMark(c))}</p>`)
           .join("");
 
@@ -112,7 +114,7 @@ function buildPlainText(q: Question, includeAnswer: boolean) {
     "",
     ...(q.format === "constructed"
       ? ["답: ______________________________"]
-      : q.choices.map((c, i) => `${CHOICE_MARKS[i]} ${stripMark(c)}`))
+      : hasInlineChoices(q) ? [] : q.choices.map((c, i) => `${CHOICE_MARKS[i]} ${stripMark(c)}`))
   );
 
   if (includeAnswer) {
@@ -210,6 +212,7 @@ export default function PreviewPanel({
   const update = (patch: Partial<Question>) => { if(patch.passage!==undefined && patch.passage!==q.passage)setGlosses([]); onChange({ ...q, ...patch, reviewStatus:"draft", ...(patch.passage!==undefined||patch.choices!==undefined||patch.instruction!==undefined?{choiceAnalysis:undefined,answerEvidence:undefined}:{}) }); };
   const answerVisible = studentMode ? graded : showAnswer;
   const linkedKind = linkedAnswerKind(q);
+  const inlineChoices=hasInlineChoices(q);
   const changeAnswer = async (i:number) => {
     if(i===q.answer || movingAnswer) return;
     if(canMoveAnswer(q)) { const moved=moveAnswer(q,i); onChange(moved); onToast("정답 선지 위치를 교환했습니다. 해설을 최종 확인하세요."); return; }
@@ -308,6 +311,16 @@ export default function PreviewPanel({
 
   return (
     <div className="mx-auto w-full max-w-[840px] studio-preview" data-detail={studentMode?"all":detailTab}>
+      {!studentMode && (onSave||onReview||onPaper) && (
+        <div className="studio-quick-actions print:hidden" role="group" aria-label="문항 주요 작업">
+          <div className="studio-action-heading"><strong>문항 관리</strong><span>{q.reviewStatus==='approved'?'검토 완료':q.reviewStatus==='reviewing'?'검토 중':'초안'}</span></div>
+          <div className="studio-action-buttons">
+            {onSave&&<button type="button" className="studio-action-save" onClick={()=>onSave(q)}><StudioIcon name="archive" size={21}/>문항 저장</button>}
+            {onReview&&<button type="button" className="studio-action-review" onClick={()=>onReview(q)}><StudioIcon name="all" size={21}/>문항 검토</button>}
+            {onPaper&&<button type="button" className="studio-action-paper" onClick={()=>onPaper(q)}><StudioIcon name="generate" size={21}/>문제지에 추가</button>}
+          </div>
+        </div>
+      )}
       {/* 상단 메타데이터 배지 툴바 */}
       <div className="mb-4 flex flex-wrap items-center gap-2 print:hidden">
         <span className="rounded-full bg-teal-100 px-3 py-1 text-xs font-bold text-teal-700">
@@ -393,7 +406,7 @@ export default function PreviewPanel({
       </div>
 
       {!studentMode && <div className="studio-preview-tabs print:hidden" role="group" aria-label="문항 상세 보기">{([['all','전체'],['question','문항'],['translation','해석'],['explanation','정답·해설'],['tools','편집·관리']] as const).map(([value,label])=><button key={value} type="button" aria-pressed={detailTab===value} onClick={()=>{setDetailTab(value);if(value==='translation'||value==='explanation')setShowAnswer(true)}}>{label}</button>)}</div>}
-      {!studentMode && (onSave||onReview||onPaper) && <div className="studio-quick-actions print:hidden"><span className="text-xs font-semibold text-slate-600">{q.reviewStatus==='approved'?'검토 완료':q.reviewStatus==='reviewing'?'검토 중':'초안'}</span>{onSave&&<button onClick={()=>onSave(q)}>저장</button>}{onReview&&<button className="studio-quick-primary" onClick={()=>onReview(q)}>문항 검토</button>}{onPaper&&<button onClick={()=>onPaper(q)}>문제지 추가</button>}</div>}
+
       {/* 실제 시험지 카드 */}
       <article className="exam-paper rounded-2xl border border-slate-300 bg-white px-10 py-9 shadow-[0_4px_24px_rgba(15,23,42,0.06)] print:rounded-none print:border-0 print:p-0 print:shadow-none">
         <div className="studio-question-content"><header className="mb-6 border-b-2 border-slate-900 pb-3">
@@ -521,8 +534,8 @@ export default function PreviewPanel({
           ))}
 
         {/* 5지선다 선지 */}
-        {q.format !== "constructed" && (
-          <ol className="mb-4 space-y-1.5">
+        {q.format !== "constructed" && (!inlineChoices || studentMode) && (
+          <ol className={inlineChoices?"mb-4 flex flex-wrap gap-2 print:hidden":"mb-4 space-y-1.5"}>
             {q.choices.map((choice, i) => {
               const rawChoice = stripMark(choice);
               if (studentMode) {
@@ -562,7 +575,7 @@ export default function PreviewPanel({
                           q.area === "reading" ? "font-serif" : ""
                         } text-slate-800`}
                       >
-                        {rawChoice}
+                        {!inlineChoices && rawChoice}
                       </span>
                       {graded && isCorrect && (
                         <span className="shrink-0 rounded bg-emerald-600 px-2 py-0.5 text-[11px] font-bold text-white">
@@ -605,6 +618,8 @@ export default function PreviewPanel({
             })}
           </ol>
         )}
+
+        {!studentMode && inlineChoices && <details className="mb-4 text-sm print:hidden"><summary className="cursor-pointer text-slate-600">밑줄 평가 표현 편집</summary><div className="mt-2 space-y-2">{q.choices.map((choice,i)=><div key={i} className="flex gap-2"><span>{CHOICE_MARKS[i]}</span><EditableText value={choice} onChange={v=>{const start=q.passage.indexOf(CHOICE_MARKS[i])+1;const tail=q.passage.slice(start);const lead=tail.match(/^\s*/)?.[0]??'';const at=start+lead.length;const choices=[...q.choices];choices[i]=v.trim();const passage=q.passage.slice(0,at)+v.trim()+q.passage.slice(at+choice.length);const revised={...q,choices,passage};if(!validateMarkedQuestion(revised)){onToast('밑줄은 한 단어 또는 필수 최소 어구만 허용합니다.');return;}update({choices,passage});}} className="flex-1 font-serif"/></div>)}</div></details>}
 
         {/* 학생 응시 모드: 채점하기 / 결과 배너 / 다시 풀기 */}
         {studentMode && (
@@ -776,11 +791,6 @@ export default function PreviewPanel({
       {!studentMode && <section className="mt-6 rounded-2xl border border-teal-200 bg-white p-5 shadow-sm space-y-5 print:hidden">
         <div><h3 className="text-lg font-bold text-slate-900">문항 관리</h3><p className="mt-1 text-sm text-slate-500">개발한 문항을 저장하고 검토하거나 평가 자료로 활용하세요.</p></div>
         <div><p className="mb-2 text-sm font-semibold text-slate-700">검토 상태</p><div className="grid grid-cols-1 gap-1 rounded-xl bg-slate-100 p-1 sm:grid-cols-3" role="group" aria-label="검토 상태">{([['draft','초안'],['reviewing','검토 중'],['approved','개발자 검토 완료']] as const).map(([value,label])=><button key={value} type="button" aria-pressed={(q.reviewStatus??'draft')===value} onClick={()=>onChange({...q,reviewStatus:value})} className={`rounded-lg px-2 py-3 text-sm font-semibold ${(q.reviewStatus??'draft')===value?'bg-white text-teal-800 shadow-sm ring-1 ring-teal-200':'text-slate-600 hover:bg-white/70'}`}>{label}</button>)}</div></div>
-        <div className="border-t border-slate-100 pt-4"><h4 className="mb-3 text-sm font-bold text-slate-700">문항 관리 및 활용</h4><div className="grid gap-2 sm:grid-cols-3">
-          {onSave&&<button className="rounded-xl border border-teal-200 px-3 py-4 text-sm font-bold text-teal-800 hover:bg-teal-50 flex flex-col items-center gap-2" onClick={()=>onSave(q)}><StudioIcon name="archive" size={22}/>문항 저장<span className="text-xs font-normal text-slate-500">보관함에 저장</span></button>}
-          {onReview&&<button className="rounded-xl bg-teal-700 px-3 py-4 text-sm font-bold text-white hover:bg-teal-800 flex flex-col items-center gap-2" onClick={()=>onReview(q)}><StudioIcon name="all" size={22}/>문항 검토<span className="text-xs font-normal text-teal-100">통합 품질 검수</span></button>}
-          {onPaper&&<button className="rounded-xl border border-teal-200 px-3 py-4 text-sm font-bold text-teal-800 hover:bg-teal-50 flex flex-col items-center gap-2" onClick={()=>onPaper(q)}><StudioIcon name="paper" size={22}/>문제지에 추가<span className="text-xs font-normal text-slate-500">평가 자료 구성</span></button>}
-        </div></div>
         {onGenerateSet&&<div className="border-t border-slate-100 pt-4"><h4 className="mb-3 text-sm font-bold text-slate-700">추가 문항 개발</h4><button disabled={generatingSet} onClick={onGenerateSet} className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-4 text-left text-sm font-semibold flex items-center gap-3 hover:bg-teal-50 disabled:opacity-50"><StudioIcon name="transform" size={22}/><span>{generatingSet?"생성 중...":"이 지문으로 내신 변형 3종 세트 생성"}</span></button></div>}
         <div className="border-t border-slate-100 pt-4"><h4 className="mb-3 text-sm font-bold text-slate-700">복사 및 내보내기</h4><div className="grid gap-2 sm:grid-cols-2"><button onClick={handleCopyHwp} className="rounded-xl border border-slate-200 px-3 py-4 text-sm font-semibold flex flex-col items-center gap-2 hover:bg-slate-50"><StudioIcon name="transform" size={22}/>한글(HWP) 서식 복사</button><button onClick={()=>window.print()} className="rounded-xl border border-slate-200 px-3 py-4 text-sm font-semibold flex flex-col items-center gap-2 hover:bg-slate-50"><StudioIcon name="paper" size={22}/>인쇄 / PDF 저장</button></div></div>
       </section>}

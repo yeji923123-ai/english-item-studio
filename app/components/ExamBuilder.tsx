@@ -71,7 +71,7 @@ function SelectedCategoryBar({
           {s.difficulty && <Chip label="난이도" value={DIFFICULTY_LABELS[s.difficulty]} />}
           <Chip label="분류" value={`${s.categoryKey}. ${s.categoryLabel}`} />
           {isGrammar ? (
-            <Chip label="문법" value={s.grammarTargets.join(", ")} />
+            <Chip label="문법" value={s.grammarTargets.join(", ")||"자동 선택"} />
           ) : (
             s.subType && <Chip label="유형" value={s.subType} />
           )}

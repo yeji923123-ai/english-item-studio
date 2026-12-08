@@ -52,6 +52,8 @@ export default function TransformPanel(props: TransformPanelProps) {
     onTransform,
   } = props;
 
+  const [customGrammar,setCustomGrammar]=useState("");
+  const addGrammar=()=>{const value=customGrammar.trim();if(value&&!grammarTargets.includes(value)){onGrammarTargetsChange([...grammarTargets,value]);}setCustomGrammar("");};
   const categories = area ? CATEGORIES[area] : [];
   const currentCategory = categories.find((c) => c.key === categoryKey);
   const isGrammar = area !== "" && isGrammarCategory(area, categoryKey);
@@ -69,9 +71,8 @@ export default function TransformPanel(props: TransformPanelProps) {
   if (!area) missing.push("영역");
   if (!categoryKey) missing.push("문항 분류");
   if (hasSubTypes && !subType) missing.push("세부 유형");
-  if (isGrammar && grammarTargets.length === 0) missing.push("문법 타깃");
 
-  const canAdd = !!area && !!categoryKey && (!hasSubTypes || !!subType) && (!isGrammar || grammarTargets.length > 0) && total + count <= 10;
+  const canAdd = !!area && !!categoryKey && (!hasSubTypes || !!subType) && total + count <= 10;
   const addPlan = () => {
     if (!canAdd || !area) return;
     onPlansChange([...plans, {area, categoryKey, subType, grammarTargets: [...grammarTargets], difficulty, count}]);
@@ -161,12 +162,12 @@ export default function TransformPanel(props: TransformPanelProps) {
 
         {isGrammar && (
           <section>
-            <SectionTitle step={4}>문법 타깃 선택</SectionTitle>
+            <SectionTitle step={4} optional>문법 타깃 선택</SectionTitle>
             <p className="mb-3 text-xs text-slate-500">
-              어법 변형에 반영할 문법 포인트를 선택하세요. (복수 선택 가능)
+              선택하지 않으면 원문에 적합한 문법 요소를 자유롭게 출제합니다. 선택한 항목은 우선 반영합니다.
             </p>
             <div className="space-y-1.5">
-              {GRAMMAR_TARGETS.map((g) => {
+              {[...new Set([...GRAMMAR_TARGETS,...grammarTargets])].map((g) => {
                 const checked = grammarTargets.includes(g);
                 return (
                   <label
@@ -188,6 +189,7 @@ export default function TransformPanel(props: TransformPanelProps) {
                 );
               })}
             </div>
+            <div className="mt-2 flex gap-2"><input aria-label="추가 문법 요소" value={customGrammar} maxLength={100} onChange={e=>setCustomGrammar(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();addGrammar();}}} placeholder="기타 문법 요소 직접 입력" className="min-w-0 flex-1 rounded-lg border border-slate-300 px-2 py-2 text-sm"/><button type="button" disabled={!customGrammar.trim()||loading} onClick={addGrammar} className="rounded-lg border border-teal-300 px-3 text-sm font-semibold text-teal-800 disabled:opacity-40">추가</button></div>
           </section>
         )}
 

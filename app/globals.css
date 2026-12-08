@@ -113,3 +113,18 @@ body {
 .studio-dashboard-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:12px;margin:16px 0}.studio-collapse{border:1px solid #ffffff40;border-radius:8px;padding:8px;color:white;text-align:center}.studio-tabs{display:flex;gap:8px;border-bottom:1px solid #cbd5e1}.studio-tabs button{padding:12px 18px;color:#475569;font-weight:600}.studio-tabs button.active{border-bottom:3px solid #0f766e;color:#0f766e}.studio-archive-split button[aria-pressed=true]{text-decoration:none}.studio-archive-split label:focus-within{outline:2px solid #0f766e}@media screen and (min-width:1024px){.studio-collapsed .studio-sidebar{width:72px;padding:12px 8px}.studio-collapsed main{margin-left:72px}.studio-collapsed .studio-brand>span:last-child,.studio-collapsed .studio-nav>span,.studio-collapsed .studio-sidebar-note{display:none}.studio-collapsed .studio-nav{justify-content:center;padding:12px 4px}.studio-collapsed .studio-brand{justify-content:center}}
 
 @media print{.studio-collapsed main{margin-left:0!important}.paper-item,.reference-item{break-inside:avoid;page-break-inside:avoid}.reference-key{break-inside:avoid}.reference-paper h3{break-after:avoid}}
+
+/* Primary authoring actions: one prominent toolbar per item. */
+.studio-quick-actions{display:block;padding:12px;gap:0;background:#f0fdfa;border:1px solid #99d4cc;border-radius:12px;box-shadow:0 3px 10px #183b4b16;margin-bottom:16px}
+.studio-action-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:9px;color:#134e4a;font-size:13px}
+.studio-action-heading span{font-size:12px;font-weight:600;color:#475569}
+.studio-action-buttons{display:flex;flex-wrap:wrap;gap:8px}
+.studio-quick-actions .studio-action-buttons button{display:flex;flex:1 1 120px;align-items:center;justify-content:center;gap:7px;min-height:50px;padding:10px 8px;font-size:15px;font-weight:750;line-height:1.4;word-break:keep-all;transition:background .15s ease,box-shadow .15s ease}
+.studio-quick-actions button.studio-action-save{background:#0f766e;border-color:#0f766e;color:#fff}
+.studio-quick-actions button.studio-action-review{background:#1e3a50;border-color:#1e3a50;color:#fff}
+.studio-quick-actions button.studio-action-paper{background:#fff;border:2px solid #0f766e;color:#115e59}
+.studio-quick-actions button.studio-action-save:hover{background:#115e59}
+.studio-quick-actions button.studio-action-review:hover{background:#142b3b}
+.studio-quick-actions button.studio-action-paper:hover{background:#ccfbf1}
+.studio-quick-actions button:focus-visible{outline:3px solid #0d9488;outline-offset:3px}
+@media screen and (max-width:600px){.studio-quick-actions{position:static}.studio-quick-actions .studio-action-buttons button{flex-basis:100%;min-height:46px}}

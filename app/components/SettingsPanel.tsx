@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import { SectionTitle, Select, type SelectOption } from "./FormControls";
 import {
   AREA_LABELS,
@@ -66,6 +67,8 @@ export default function SettingsPanel(props: SettingsPanelProps) {
     onGenerate,
   } = props;
 
+  const [customGrammar,setCustomGrammar]=useState("");
+  const addGrammar=()=>{const value=customGrammar.trim();if(value&&!grammarTargets.includes(value)){onGrammarTargetsChange([...grammarTargets,value]);}setCustomGrammar("");};
   const categories = area ? CATEGORIES[area] : [];
   const currentCategory = categories.find((c) => c.key === categoryKey);
   const isGrammar = area !== "" && isGrammarCategory(area, categoryKey);
@@ -83,7 +86,6 @@ export default function SettingsPanel(props: SettingsPanelProps) {
   if (!difficulty) missing.push("난이도");
   if (!categoryKey) missing.push("문항 분류");
   if (hasSubTypes && !subType) missing.push("세부 유형");
-  if (isGrammar && grammarTargets.length === 0) missing.push("문법 타깃");
   if (!customTopic.trim() && !topicSelect) missing.push("주제");
 
   const toggleGrammarTarget = (target: string) => {
@@ -210,10 +212,10 @@ export default function SettingsPanel(props: SettingsPanelProps) {
 
         {isGrammar && (
           <section>
-            <SectionTitle step={5}>문법 타깃 선택</SectionTitle>
-            <p className="mb-3 text-xs text-slate-500">출제할 문법 포인트를 선택하세요. (복수 선택 가능)</p>
+            <SectionTitle step={5} optional>문법 타깃 선택</SectionTitle>
+            <p className="mb-3 text-xs text-slate-500">선택하지 않으면 지문에 적합한 문법 요소를 자유롭게 출제합니다. 선택한 항목은 우선 반영합니다.</p>
             <div className="space-y-1.5">
-              {GRAMMAR_TARGETS.map((g) => {
+              {[...new Set([...GRAMMAR_TARGETS,...grammarTargets])].map((g) => {
                 const checked = grammarTargets.includes(g);
                 return (
                   <label
@@ -235,6 +237,7 @@ export default function SettingsPanel(props: SettingsPanelProps) {
                 );
               })}
             </div>
+            <div className="mt-2 flex gap-2"><input aria-label="추가 문법 요소" value={customGrammar} maxLength={100} onChange={e=>setCustomGrammar(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();addGrammar();}}} placeholder="기타 문법 요소 직접 입력" className="min-w-0 flex-1 rounded-lg border border-slate-300 px-2 py-2 text-sm"/><button type="button" disabled={!customGrammar.trim()||loading} onClick={addGrammar} className="rounded-lg border border-teal-300 px-3 text-sm font-semibold text-teal-800 disabled:opacity-40">추가</button></div>
           </section>
         )}
 

@@ -111,6 +111,10 @@ export const GRAMMAR_TARGETS = [
   "준동사(to부정사/동명사/분사구문)",
   "가정법",
   "조동사/접속사",
+  "대명사/지시어",
+  "형용사/부사/수식 관계",
+  "병렬/도치/생략/강조",
+  "비교/보어/문장 구조",
 ] as const;
 
 export type GrammarTarget = (typeof GRAMMAR_TARGETS)[number];
