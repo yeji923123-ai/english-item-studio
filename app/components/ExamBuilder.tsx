@@ -37,14 +37,12 @@ function SelectedCategoryBar({
   generateSettings,
   transformSettings,
   loading,
-  onBack,
   onRegenerate,
 }: {
   mode: "generate" | "transform";
   generateSettings: GenerateSettings | null;
   transformSettings: TransformSettings | null;
   loading: boolean;
-  onBack: () => void;
   onRegenerate: () => void;
 }) {
   const s = mode === "generate" ? generateSettings : transformSettings;
@@ -59,14 +57,6 @@ function SelectedCategoryBar({
   return (
     <div className="rounded-2xl border border-slate-200 bg-white p-5 print:hidden">
       <div className="flex flex-wrap items-center gap-3">
-        <button
-          onClick={onBack}
-          disabled={loading}
-          className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
-        >
-          ← 출제 조건 보기
-        </button>
-
         <div className="flex flex-1 flex-wrap items-center gap-2">
           <span className="text-xs font-bold text-slate-500">
             {mode === "transform" ? "변형 유형" : "선택한 카테고리"}
@@ -346,10 +336,6 @@ export default function ExamBuilder({initialMode, initialQuestion, onReview, onS
     }
   };
 
-  /** 결과 화면 → 카테고리 선택 화면으로 돌아가기 (카테고리는 공란으로 초기화) */
-  const handleBackToSelect = () => {
-  };
-
   return (
     <div className="studio-authoring mx-auto max-w-[1800px] p-4 md:p-6 print:block print:p-0 print:bg-white">
       <div className="mb-6 print:hidden">
@@ -466,7 +452,6 @@ export default function ExamBuilder({initialMode, initialQuestion, onReview, onS
             generateSettings={requested}
             transformSettings={requestedTransform}
             loading={loading}
-            onBack={handleBackToSelect}
             onRegenerate={handleRegenerate}
           />}
           <section className="py-3 print:p-0">
@@ -478,7 +463,7 @@ export default function ExamBuilder({initialMode, initialQuestion, onReview, onS
 
             {mode==="transform" && batch.length>0 && <section className="mx-auto max-w-[840px] space-y-5">
               <div className="rounded-2xl border border-slate-200 bg-white p-5 print:hidden">
-                <div className="flex flex-wrap items-center gap-2"><button disabled={loading} onClick={handleBackToSelect} className="rounded-lg border px-3 py-2 text-sm disabled:opacity-40">← 출제 조건 수정</button><b className="text-teal-800">{batchProgress} / {batch.length}문항 생성 {loading ? "중" : batchErrors.length ? "중단" : "완료"}</b></div>
+                <div className="flex flex-wrap items-center gap-2"><b className="text-teal-800">{batchProgress} / {batch.length}문항 생성 {loading ? "중" : batchErrors.length ? "중단" : "완료"}</b></div>
                 <progress className="mt-3 h-2 w-full accent-teal-700" value={batchProgress} max={batch.length}/>
                 {loading && <p role="status" className="mt-2 text-sm text-slate-500">문항을 순차 생성하고 있습니다. <button className="underline" onClick={()=>{stopRef.current=true;setNotice("현재 요청 완료 후 중단합니다.")}}>다음 요청 중단</button></p>}
                 {!loading && batchErrors.length>0 && <div className="mt-3 text-sm text-amber-800">{batchErrors.map(e=><p key={e.index}>{e.index+1}번: {e.message}</p>)}<button className="mt-2 rounded-lg border px-3 py-2" onClick={()=>void runTransform(batch,batchErrors.map(e=>e.index))}>실패·미실행 문항만 다시 생성</button></div>}
