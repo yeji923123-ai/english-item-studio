@@ -42,7 +42,7 @@ export function structureIssues(q:Question):string[]{
  const e:string[]=[];const t=q.subType,p=q.passage,b=q.boxContent||'',c=q.choices;
  if(!p.trim()||!q.instruction.trim()||!q.explanation.trim()||!q.translation?.trim())e.push('지문·발문·해설·해석 누락');
  if(q.format==='constructed') {if(c.length||q.answer!==-1||!q.modelAnswer?.trim()||!q.scoringCriteria?.trim())e.push('서술형 답안 또는 채점 기준 누락');}
- else if(c.length!==5||c.some(x=>!x.trim())||new Set(c.map(x=>norm(x).toLowerCase())).size!==5||!Number.isInteger(q.answer)||q.answer<0||q.answer>4)e.push('선지 개수·중복·정답 번호 오류');
+ else if(c.length!==5||c.some(x=>!x.trim())||(!(isGrammarCategory(q.area,q.categoryKey)||t==='문맥상 어휘 적절성')&&new Set(c.map(x=>norm(x).toLowerCase())).size!==5)||!Number.isInteger(q.answer)||q.answer<0||q.answer>4)e.push('선지 개수·중복·정답 번호 오류');
  if(q.area!=='reading')return e;
  if(isGrammarCategory(q.area,q.categoryKey)||t==='문맥상 어휘 적절성'){if(!validateMarkedQuestion(q))e.push('밑줄 번호·범위 오류: 한 단어 원칙, 필수 최소 어구만 한 곳 허용');if(t==='문맥상 어휘 적절성'&&c.some(x=>!/^\p{L}+(?:[-’']\p{L}+)*$/u.test(x)))e.push('어휘 평가 대상은 낱말이어야 함');}
  if(t==='빈칸 추론'||t==='주어진 단어 배열 영작'){if(count(p,/_{3,}/g)!==1)e.push('본문 빈칸은 정확히 하나');}
