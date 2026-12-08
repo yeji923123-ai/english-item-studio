@@ -48,11 +48,13 @@ const escapeHtml = (s: string) =>
 
 const cleanAchievementDesc = (s: string) => s.replace(/\s*\(연계 후보 · 교육과정 p\.\d+\)\s*$/u, "");
 
-const stripMark = (s: string) => s.replace(/^[①②③④⑤]\s*/, "");
+const stripMark = (s: string) => /^[①②③④⑤]$/.test(s.trim()) ? s.trim() : s.replace(/^\s*(?:(?:[①②③④⑤]|[1-5][.)])\s*)+/u, "").trim();
+const oneLine = (s: string) => s.replace(/\s+/g, " ").trim();
+const cleanStem = (s: string) => oneLine(s.replace(/^\s*\d+[.)]\s*/, ""));
 
 function hasInlineChoices(q:Question){return q.format==="mcq"&&(q.categoryKey==="D"&&q.area==="reading"||q.subType==="문맥상 어휘 적절성")&&validateMarkedQuestion(q);}
 
-function buildHwpHtml(q: Question, includeAnswer: boolean) {
+function buildHwpHtml(q: Question, includeAnswer: boolean, number = 1) {
   const font = "font-family:'함초롬바탕','바탕',Batang,serif;font-size:10pt;line-height:165%;";
   const passageLabel = q.area === "listening" ? "<b>[Listening Script]</b><br>" : "";
 
@@ -65,7 +67,7 @@ function buildHwpHtml(q: Question, includeAnswer: boolean) {
     q.format === "constructed"
       ? `<p style="${font}">답: ______________________________________________</p>`
       : hasInlineChoices(q) ? "" : q.choices
-          .map((c, i) => `<p style="${font}margin:0 0 4pt 12pt;">${CHOICE_MARKS[i]} ${escapeHtml(stripMark(c))}</p>`)
+          .map((c, i) => `<p style="${font}margin:0 0 2pt 0;">${CHOICE_MARKS[i]} ${escapeHtml(oneLine(stripMark(c)))}</p>`)
           .join("");
 
   const answerBody =
@@ -89,7 +91,7 @@ function buildHwpHtml(q: Question, includeAnswer: boolean) {
 
   return (
     `<html><head><meta charset="utf-8"></head><body>` +
-    `<p style="${font}"><b>1. ${escapeHtml(q.instruction)}</b></p>` +
+    `<p style="${font}"><b>${number}.&nbsp;${escapeHtml(cleanStem(q.instruction))}</b></p>` +
     boxHtml +
     `<table border="1" cellspacing="0" cellpadding="8" style="border-collapse:collapse;width:100%;border:1px solid #000;margin-bottom:10pt;">` +
     `<tr><td style="${font}">${passageLabel}${passageParts(q).map(p=>p.underline?`<u>${escapeHtml(p.text)}</u>`:escapeHtml(p.text)).join("")}</td></tr></table>` +
@@ -99,9 +101,9 @@ function buildHwpHtml(q: Question, includeAnswer: boolean) {
   );
 }
 
-function buildPlainText(q: Question, includeAnswer: boolean) {
+function buildPlainText(q: Question, includeAnswer: boolean, number = 1) {
   const lines: string[] = [
-    `1. ${q.instruction}`,
+    `${number}. ${cleanStem(q.instruction)}`,
     "",
   ];
 
@@ -114,7 +116,7 @@ function buildPlainText(q: Question, includeAnswer: boolean) {
     "",
     ...(q.format === "constructed"
       ? ["답: ______________________________"]
-      : hasInlineChoices(q) ? [] : q.choices.map((c, i) => `${CHOICE_MARKS[i]} ${stripMark(c)}`))
+      : hasInlineChoices(q) ? [] : q.choices.map((c, i) => `${CHOICE_MARKS[i]} ${oneLine(stripMark(c))}`))
   );
 
   if (includeAnswer) {
@@ -288,8 +290,8 @@ export default function PreviewPanel({
   };
 
   const handleCopyHwp = async () => {
-    const html = buildHwpHtml(q, answerVisible);
-    const text = buildPlainText(q, answerVisible);
+    const html = buildHwpHtml(q, answerVisible, questionNumber);
+    const text = buildPlainText(q, answerVisible, questionNumber);
     try {
       if (typeof ClipboardItem !== "undefined" && navigator.clipboard?.write) {
         await navigator.clipboard.write([
@@ -464,10 +466,11 @@ export default function PreviewPanel({
         )}
 
         {/* 문항 발문 */}
-        <div className="mb-4 flex items-start gap-1.5">
-          <span className="pt-0.5 text-[17px] font-bold text-slate-900">{questionNumber}.</span>
+        <div className="mb-4 text-[16px] leading-relaxed">
+          <span className="text-[17px] font-bold text-slate-900">{questionNumber}. </span>
           <EditableText
-            value={q.instruction}
+            value={cleanStem(q.instruction)}
+            inline
             onChange={(v) => update({ instruction: v })}
             readOnly={studentMode}
             className="flex-1 text-[16px] font-bold leading-relaxed text-slate-900"
@@ -535,9 +538,9 @@ export default function PreviewPanel({
 
         {/* 5지선다 선지 */}
         {q.format !== "constructed" && (!inlineChoices || studentMode) && (
-          <ol className={inlineChoices?"mb-4 flex flex-wrap gap-2 print:hidden":"mb-4 space-y-1.5"}>
+          <div className={inlineChoices?"mb-4 flex flex-wrap gap-2 print:hidden":"mb-4 space-y-1.5"}>
             {q.choices.map((choice, i) => {
-              const rawChoice = stripMark(choice);
+              const rawChoice = oneLine(stripMark(choice));
               if (studentMode) {
                 const isPicked = selectedChoice === i;
                 const isCorrect = q.answer === i;
@@ -550,7 +553,7 @@ export default function PreviewPanel({
                   rowStyle = "border-teal-500 bg-teal-50 ring-1 ring-teal-500";
                 }
                 return (
-                  <li key={i}>
+                  <div key={i}>
                     <button
                       type="button"
                       disabled={graded}
@@ -588,11 +591,11 @@ export default function PreviewPanel({
                         </span>
                       )}
                     </button>
-                  </li>
+                  </div>
                 );
               }
               return (
-                <li key={i} className="flex items-start gap-1">
+                <div key={i} className="leading-relaxed">
                   <span
                     className={`w-6 shrink-0 pt-0.5 text-center text-[16px] ${
                       showAnswer && q.answer === i
@@ -600,10 +603,11 @@ export default function PreviewPanel({
                         : "text-slate-800"
                     }`}
                   >
-                    {CHOICE_MARKS[i]}
+                    {CHOICE_MARKS[i]}{" "}
                   </span>
                   <EditableText
                     value={rawChoice}
+                    inline
                     onChange={(v) => {
                       const choices = [...q.choices];
                       choices[i] = v;
@@ -613,10 +617,10 @@ export default function PreviewPanel({
                       q.area === "reading" ? "font-serif" : ""
                     } text-slate-800`}
                   />
-                </li>
+                </div>
               );
             })}
-          </ol>
+          </div>
         )}
 
         {!studentMode && inlineChoices && <details className="mb-4 text-sm print:hidden"><summary className="cursor-pointer text-slate-600">밑줄 평가 표현 편집</summary><div className="mt-2 space-y-2">{q.choices.map((choice,i)=><div key={i} className="flex gap-2"><span>{CHOICE_MARKS[i]}</span><EditableText value={choice} onChange={v=>{const start=q.passage.indexOf(CHOICE_MARKS[i])+1;const tail=q.passage.slice(start);const lead=tail.match(/^\s*/)?.[0]??'';const at=start+lead.length;const choices=[...q.choices];choices[i]=v.trim();const passage=q.passage.slice(0,at)+v.trim()+q.passage.slice(at+choice.length);const revised={...q,choices,passage};if(!validateMarkedQuestion(revised)){onToast('밑줄은 한 단어 또는 필수 최소 어구만 허용합니다.');return;}update({choices,passage});}} className="flex-1 font-serif"/></div>)}</div></details>}
@@ -738,7 +742,7 @@ export default function PreviewPanel({
             {!studentMode && candidate && candidate.original===q && <div className="mt-3 rounded-lg border border-teal-300 bg-white p-4 space-y-3 print:hidden">
               <p className="font-bold text-teal-900">수정 결과 확인 · 정답 {CHOICE_MARKS[q.answer]} → {CHOICE_MARKS[candidate.revised.answer]}</p>
               <p className="text-xs text-slate-600">번호와 지문 구조 검사를 통과했습니다. 정답 유일성과 해석의 정확성을 직접 확인한 후 적용하세요.</p>
-              {([['기존 문항',q],['수정 문항',candidate.revised]] as const).map(([label,item])=><div key={label} className="rounded border p-3 text-sm whitespace-pre-wrap"><p className="font-bold mb-2">{label}</p>{item.boxContent && <p className="mb-2">[제시문] {item.boxContent}</p>}<p>{passageParts(item).map((p,i)=>p.underline?<u key={i}>{p.text}</u>:<span key={i}>{p.text}</span>)}</p><p className="mt-2">{item.choices.map((c,i)=>`${CHOICE_MARKS[i]} ${stripMark(c)}`).join('\n')}</p><p className="mt-2">[정답] {CHOICE_MARKS[item.answer]}</p><p>[해설] {item.explanation}</p><p>[해석] {item.translation}</p></div>)}
+              {([['기존 문항',q],['수정 문항',candidate.revised]] as const).map(([label,item])=><div key={label} className="rounded border p-3 text-sm whitespace-pre-wrap"><p className="font-bold mb-2">{label}</p>{item.boxContent && <p className="mb-2">[제시문] {item.boxContent}</p>}<p>{passageParts(item).map((p,i)=>p.underline?<u key={i}>{p.text}</u>:<span key={i}>{p.text}</span>)}</p><p className="mt-2">{item.choices.map((c,i)=>`${CHOICE_MARKS[i]} ${oneLine(stripMark(c))}`).join('\n')}</p><p className="mt-2">[정답] {CHOICE_MARKS[item.answer]}</p><p>[해설] {item.explanation}</p><p>[해석] {item.translation}</p></div>)}
               <div className="flex gap-2"><button type="button" className="rounded bg-teal-700 px-4 py-2 text-white text-sm font-bold" onClick={()=>{onChange(candidate.revised);setGlosses([]);setCandidate(null);onToast('수정 문항을 적용했습니다.');}}>수정 적용</button><button type="button" className="rounded border px-4 py-2 text-sm" onClick={()=>setCandidate(null)}>원본 유지</button></div>
             </div>}
             {q.answerEvidence && <div className="mt-3 text-sm"><b>[정답 근거]</b><p className="whitespace-pre-wrap">{q.answerEvidence}</p></div>}

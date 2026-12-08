@@ -6,6 +6,7 @@ interface EditableTextProps {
   value: string;
   onChange: (value: string) => void;
   multiline?: boolean;
+  inline?: boolean;
   className?: string;
   placeholder?: string;
   /** 읽기 전용 (학생 응시 모드) */
@@ -23,6 +24,7 @@ export default function EditableText({
   value,
   onChange,
   multiline = false,
+  inline = false,
   className = "",
   placeholder = "클릭하여 내용을 입력하세요",
   readOnly = false,
@@ -63,11 +65,13 @@ export default function EditableText({
     setDraft(value);
   };
 
+  const Display = inline ? "span" : "div";
+
   if (readOnly) {
     return (
-      <div className={`whitespace-pre-wrap px-1.5 py-0.5 ${className}`}>
+      <Display className={`whitespace-pre-wrap px-1.5 py-0.5 ${className}`}>
         {renderDisplay ? renderDisplay(value) : value}
-      </div>
+      </Display>
     );
   }
 
@@ -97,7 +101,7 @@ export default function EditableText({
   }
 
   return (
-    <div
+    <Display
       role="button"
       tabIndex={0}
       title="클릭하여 수정"
@@ -111,7 +115,7 @@ export default function EditableText({
       className={`cursor-text whitespace-pre-wrap rounded-md px-1.5 py-0.5 ring-1 ring-transparent transition hover:bg-amber-50 hover:ring-amber-300 focus-visible:outline-none focus-visible:ring-teal-400 print:hover:bg-transparent print:ring-0 ${className}`}
     >
       {value ? (renderDisplay ? renderDisplay(value) : value) : <span className="text-slate-400">{placeholder}</span>}
-    </div>
+    </Display>
   );
 }
 

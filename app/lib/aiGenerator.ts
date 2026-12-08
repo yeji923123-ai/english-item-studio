@@ -31,9 +31,9 @@ const LENGTH_GUIDE: Record<GenerateSettings["level"], Record<GenerateSettings["d
     high: "80~100 words, 초등 6학년 심화 수준. 접속사로 연결된 중문 포함, 초등 권장 어휘군과 맥락 추론 어휘",
   },
   middle: {
-    low: "90~110 words, 중1 교과서 수준. 1,500단어 이내 어휘",
-    mid: "110~140 words, 중2~3 교과서·학업성취도평가 수준",
-    high: "140~170 words, 중3 심화·고1 3월 학력평가 진입 수준. 관계사·분사구문 등 복문 포함",
+    low: "60~90 words, 중1 교과서 수준. 익숙한 기본 어휘, 짧은 단문과 간단한 접속사",
+    mid: "80~115 words, 중2~3 교과서 수준. 친숙한 어휘와 명료한 인과·대조",
+    high: "100~135 words, 중3 심화 수준에 한정. 배운 구문과 친숙한 어휘로 추론 난이도를 높이며 고등학교 수준은 금지",
   },
   high: {
     low: "120~140 words, 고1 학력평가 쉬운 문항 수준(정답률 80% 이상 예상)",
@@ -41,6 +41,11 @@ const LENGTH_GUIDE: Record<GenerateSettings["level"], Record<GenerateSettings["d
     high: "160~190 words, 수능·평가원 모의평가 고난도(빈칸·순서·삽입 고난도 추론 중심). 추상적 개념어와 복잡한 통사 구조, 매력적인 오답 포함",
   },
 };
+
+function schoolGuide(level: GenerateSettings["level"], difficulty: GenerateSettings["difficulty"]): string {
+ const base = level === "middle" ? `중학교 난이도는 고등학교와 엄격히 구분한다. 일상 경험이나 쉽게 이해할 수 있는 구체적인 현상에서 출발한다. 추상적 학술 개념, 전문 용어, 겹겹이 중첩된 관계절, 복잡한 분사구문은 피한다. 문장은 보통 8~16단어, 가급적 22단어 이내로 쓴다. 친숙한 단어로 개념을 설명하고, 영어 선지와 요약문도 같은 수준으로 쓴다. 하: 명시 정보와 단순 연결, 중: 한 단계 추론과 명료한 인과·대조, 상: 중학교 범위 안에서 두 정보 연결과 추론. 상이라도 고등 수준의 어휘나 구문을 쓰지 않는다.` : level === "elementary" ? `초등학교 범위에서 구체적인 상황, 친숙한 단어, 짧은 문장을 사용한다. 상도 중학교 구문이나 추상적 개념으로 높이지 않는다. 선지 역시 같은 수준을 유지한다.` : `고등학교 범위에서 난이도에 맞는 구문과 추론을 사용한다. 불필요한 전문 용어와 과도한 난해함을 피한다.`;
+ return `[학교급 우선 기준] ${LENGTH_GUIDE[level][difficulty]} (분량은 일반 독해 기준이며 듣기·실용문은 형식 우선). ${base} 지문 논리성 기준이나 평가원식 형식보다 학교급 난이도 상한을 우선한다. 문법 출제 요소도 학교급에 맞춘다.`;
+}
 
 /* ── 유형별 출제 형식 (평가원·학력평가·학교 지필 서술형 관례) ── */
 function formatGuide(s: { area: GenerateSettings["area"]; categoryKey: string; subType: string; grammarTargets: string[] }): string {
@@ -161,6 +166,7 @@ function buildPrompt(s: GenerateSettings, avoid: string[], nonce: string): strin
 - 주제/소재: ${s.topic}
 ${s.level === "elementary" ? "- 소재는 구체적인 일상 현상과 쉬운 인과 관계를 중심으로 전개하고, 사회·환경·디지털 소재도 생활 속 사례로 쉽게 다룬다." : s.level === "middle" ? "- 소재는 친숙한 생활 경험에서 출발하되 사회·문화·과학·환경 등으로 확장하고, 목표 난이도에 맞는 설명·비교·인과 관계를 활용한다." : ""}
 - 2022 개정 영어과 교육과정 성취기준과 학교급 어휘 목록을 준수할 것
+${schoolGuide(s.level,s.difficulty)}
 
 [형식 기준]
 ${formatGuide(s)}
@@ -238,7 +244,8 @@ function buildTransformPrompt(s: TransformSettings): string {
 - 영역: ${AREA_LABELS[s.area]}
 - 문항 분류: ${s.categoryKey}. ${s.categoryLabel}${s.subType ? ` > ${s.subType}` : ""}
 - 학교급(어휘 수준): ${s.level ? LEVEL_LABELS[s.level] : "원본 지문의 어휘·구문 수준을 유지"}
-${diffLine}${
+${diffLine}
+${s.level ? schoolGuide(s.level,s.difficulty ?? "mid") : "원문 수준을 기준으로 선지 난이도를 조절한다. 원문보다 어려운 영어 표현을 불필요하게 추가하지 않는다."}${
     s.keepPassage
       ? `
 - [지문 유지] 원본 지문 문장을 최대한 그대로 사용한다. 원본에 빈칸·①~⑤·(A)(B)(C) 등의 표시가 있으면 [원 문항 정답]을 참고해 완전한 원문으로 먼저 복원한 뒤, 목표 유형에 필요한 최소한의 표시(밑줄·기호·빈칸·오류 변형)만 추가한다. 내용을 새로 쓰거나 요약해 바꾸지 않는다.`
@@ -288,7 +295,7 @@ export function aiErrorResponse(err: unknown, context: string): Response {
     403: "AI API 접근 권한 오류(403). 프로젝트와 키 권한을 확인하세요.",
     404: "AI 모델을 사용할 수 없습니다(404). 모델 설정을 확인하세요.",
     429: "AI 사용 한도 초과(429). Groq 또는 Google AI Studio의 현재 모델별 할당량을 확인하세요.",
-    503: "사용 가능한 AI 서버가 응답하지 않았습니다(503). 관리자에게 연결 상태 확인을 요청하세요.",
+    503: "AI 서비스가 일시적으로 응답하지 않았습니다(503). 잠시 후 실패 문항만 다시 시도하세요. 반복되면 Vercel Logs에서 Groq·Gemini 오류를 확인하세요.",
     504: "AI 응답 시간 초과(504). 문항 수를 줄여 다시 시도하세요.",
     422: "AI 문항의 지문 논리성, 출제 형식 또는 정답 타당성 검증을 통과하지 못했습니다. 다시 생성해 주세요.",
   };
@@ -311,7 +318,8 @@ async function discoverFallback(apiKey: string, deadline = Infinity): Promise<st
     const res = await fetch(url, { headers: { "x-goog-api-key": apiKey }, signal: AbortSignal.timeout(remainingTimeout(5_000, deadline)), cache: "no-store" });
     if (!res.ok) return undefined;
     const data = await res.json() as { models?: {name: string; displayName?: string; supportedGenerationMethods?: string[]}[]; nextPageToken?: string };
-    const match = data.models?.find(m => /gemini[\s-]*4[\s-]*hydrogen/i.test(m.displayName ?? "") || /gemini-4-hydrogen(?:$|-)/i.test(m.name));
+    const primary = process.env.GEMINI_MODEL?.trim() || DEFAULT_MODEL;
+    const match = data.models?.find(m => m.supportedGenerationMethods?.includes("generateContent") && /gemini.*flash/i.test(m.name) && !/image|audio|tts|live|preview|experimental|embedding/i.test(m.name) && m.name.replace(/^models\//, "") !== primary);
     if (match?.supportedGenerationMethods?.includes("generateContent")) return match.name.replace(/^models\//, "");
     if (!data.nextPageToken) break;
     pageToken = data.nextPageToken;
@@ -420,19 +428,28 @@ async function requestGroq<T>(apiKey: string, model: string, prompt: string, tem
 export async function callGeminiRaw<T = RawAiQuestion>(prompt: string, temperature: number, schema: object = RESPONSE_SCHEMA, deadline = Infinity): Promise<T> {
   const groqKey = process.env.GROQ_API_KEY?.trim();
   let failure: unknown;
+  const failures: AiRequestError[] = [];
   if (groqKey) {
     const models = [...new Set([process.env.GROQ_MODEL?.trim() || "openai/gpt-oss-120b", "openai/gpt-oss-20b"])];
     for (const model of models) {
       try { return await requestGroq<T>(groqKey, model, prompt, temperature, schema, deadline); }
       catch (err) {
         failure = err;
+        if (err instanceof AiRequestError) failures.push(err);
         if (err instanceof AiRequestError && [401, 403].includes(err.status)) break;
       }
     }
   }
   if (process.env.GEMINI_API_KEY?.trim()) {
     console.info("[ai] switching to Gemini");
-    return callGemini<T>(prompt, temperature, schema, deadline);
+    try { return await callGemini<T>(prompt, temperature, schema, deadline); }
+    catch (err) { failure=err; if(err instanceof AiRequestError) failures.push(err); }
+  }
+  if(failures.length) {
+    console.warn("[ai] all attempts failed", failures.map(e=>({provider:e.provider,model:e.model,status:e.status})));
+    const statuses=failures.map(e=>e.status);
+    const code=statuses.includes(429)?429:statuses.includes(504)?504:statuses.every(x=>x===401||x===403)?statuses[0]:statuses.includes(503)||statuses.includes(500)?503:statuses.includes(422)?422:statuses[statuses.length-1];
+    throw new AiRequestError(code,"all-provider-attempts","multiple");
   }
   throw failure ?? new AiRequestError(401, "unset", "none");
 }
@@ -512,14 +529,15 @@ export async function verifyMarked(q:Question):Promise<Question>{
 }
 
 const PASSAGE_SCHEMA = {type:"OBJECT",properties:{passage:{type:"STRING"}},required:["passage"]};
-const LOGIC_AUDIT_SCHEMA = {type:"OBJECT",properties:{coherent:{type:"BOOLEAN"},natural:{type:"BOOLEAN"},grounded:{type:"BOOLEAN"},preserved:{type:"BOOLEAN"},valid:{type:"BOOLEAN"},answerIndices:{type:"ARRAY",items:{type:"INTEGER"}},choiceJudgments:{type:"ARRAY",items:{type:"OBJECT",properties:{index:{type:"INTEGER"},isAnswer:{type:"BOOLEAN"},reason:{type:"STRING"}},required:["index","isAnswer","reason"]}},reason:{type:"STRING"}},required:["coherent","natural","grounded","preserved","valid","answerIndices","choiceJudgments","reason"]};
-interface LogicAudit {coherent:boolean; natural:boolean; grounded:boolean; preserved:boolean; valid:boolean; answerIndices:number[]; choiceJudgments:{index:number;isAnswer:boolean;reason:string}[]; reason:string}
+const LOGIC_AUDIT_SCHEMA = {type:"OBJECT",properties:{coherent:{type:"BOOLEAN"},natural:{type:"BOOLEAN"},grounded:{type:"BOOLEAN"},preserved:{type:"BOOLEAN"},levelFit:{type:"BOOLEAN"},valid:{type:"BOOLEAN"},answerIndices:{type:"ARRAY",items:{type:"INTEGER"}},choiceJudgments:{type:"ARRAY",items:{type:"OBJECT",properties:{index:{type:"INTEGER"},isAnswer:{type:"BOOLEAN"},reason:{type:"STRING"}},required:["index","isAnswer","reason"]}},reason:{type:"STRING"}},required:["coherent","natural","grounded","preserved","levelFit","valid","answerIndices","choiceJudgments","reason"]};
+interface LogicAudit {coherent:boolean; natural:boolean; grounded:boolean; preserved:boolean; levelFit:boolean; valid:boolean; answerIndices:number[]; choiceJudgments:{index:number;isAnswer:boolean;reason:string}[]; reason:string}
 
 async function createLogicalPassage(s:GenerateSettings,avoid:string[],nonce:string,deadline:number):Promise<string> {
  const raw=await callGeminiRaw<{passage:string}>(`영어 평가용 독립 지문을 작성하라. 아직 발문, 선지, 정답을 작성하지 않는다.
 학교급: ${LEVEL_LABELS[s.level]} / 난이도: ${DIFFICULTY_LABELS[s.difficulty]} / 분량: ${LENGTH_GUIDE[s.level][s.difficulty]}
 소재: ${s.topic} / 예정 문항 유형: ${s.subType||s.categoryLabel} / 문법 목표: ${s.grammarTargets.join(", ") || "자동: 지문에 적합한 모든 문법 요소"}
 ${LOGIC_GUIDE}
+${schoolGuide(s.level,s.difficulty)}
 순서 예정이면 최소 6문장, 삽입 예정이면 최소 7문장과 명확한 연결 단서를 포함한다. 무관문 예정이면 정확히 5문장으로 작성한다. 어법·어휘 예정이면 모든 표현이 정확한 상태로 작성한다. 빈칸이나 번호를 넣지 않는다. 기존 기출 지문을 복제하지 않는다.
 이전 지문 첫머리(중복 금지): ${JSON.stringify(avoid)} / 창작 시드: ${nonce}
 JSON passage 필드에는 완성된 영어 지문만 작성한다.`,0.6,PASSAGE_SCHEMA,deadline);
@@ -527,7 +545,7 @@ JSON passage 필드에는 완성된 영어 지문만 작성한다.`,0.6,PASSAGE_
  return raw.passage.trim();
 }
 
-async function auditLogicalItem(q:Question,source:string,deadline:number,mode: "exact"|"transform"|"standalone" = "exact"):Promise<Question> {
+async function auditLogicalItem(q:Question,source:string,deadline:number,mode: "exact"|"transform"|"standalone" = "exact", enforceLevel=true):Promise<Question> {
  const issues=structureIssues(q); if(issues.length)throw new AiRequestError(422,"structure: "+issues.join("; "),"validation");
  const restored=restoredPassage(q); if(mode==="exact"&&restored!==undefined&&comparablePassage(restored)!==comparablePassage(source))throw new AiRequestError(422,"restoration","validation");
  if(mode==="exact"&&passageMustStayExact(q.subType,q.categoryKey)&&normalizedPassage(q.passage)!==normalizedPassage(source))throw new AiRequestError(422,"passage-preservation","validation");
@@ -539,10 +557,13 @@ async function auditLogicalItem(q:Question,source:string,deadline:number,mode: "
 ${mode==="exact"?LOGIC_GUIDE:"유형에 맞는 글이나 대본의 논리와 자연스러움을 판단한다. 원문에 있던 인물과 사례는 오류가 아니다."}
 ${itemRule(q)}
 ${COMMON_RULES}
+${enforceLevel ? schoolGuide(q.level,q.difficulty) : "원문 수준 유지: 영어 선지가 원문에 비해 불필요하게 어려워지지 않았는지 확인한다."}
+levelFit: 학교급 기준에 지문, 영어 선지, 발문 요구 추론이 맞으면 true. 원문 유지 변형에서는 원문의 난이도 자체를 이유로 거부하지 말고 새로 만든 선지와 평가 요구 수준을 판단한다.
 검증 모드: ${mode}. exact는 원문 복원, transform은 입력에 원문 문항과 해설이 섞일 수 있으므로 완전한 원문을 식별하여 목표 유형에 필요한 최소 변경만 허용한다(영역 전환은 핵심 의미 보존). standalone은 비교할 원문이 없으므로 preserved=true로 둔다.
 coherent: 제시된 원 지문(있는 경우) 및 정답으로 복원된 글의 중심 논지, 문장 간 응집성, 근거와 결론의 논리적 연결이 타당한 경우 true. natural: 영문이 자연스럽고 의도된 평가 오류 외 오류가 없는 경우 true. grounded: 확인되지 않은 연구·인용·통계 등 명백히 의심스러운 사실 조작이 없는 경우 true(외부 사실 확인을 했다고 주장하지 않는다). preserved: 원 지문을 목표 유형의 필수 조작 외에는 바꾸지 않았고 정답으로 원문을 복원할 수 있는 경우 true. valid: 발문과 자료가 일치하고 객관식 정답이 유일하거나 서술형 답안 조건이 타당한 경우 true. answerIndices: 객관식에서 독립적으로 찾은 모든 정답의 0 기반 인덱스; 서술형은 빈 배열. choiceJudgments: 객관식은 0~4번 각각의 index, 발문에 대한 정답 성립 여부 isAnswer, 본문 또는 문법 근거를 담은 구체적 한국어 reason을 순서대로 작성한다. 어법 오류 찾기에서는 오류가 있는 위치에 isAnswer=true로 표시한다. 서술형에서는 빈 배열을 반환한다. 어법·어휘는 표시된 모든 부분과 표시 외 오류를 검사한다. 어법 밑줄은 각 단어가 독립적인 판단 대상인지 검사하고 다단어 표시가 있다면 그 전체가 반드시 필요한 최소 문법 단위인지 확인한다. 문법 판단에 불필요한 단어가 포함되면 valid=false. 오답별로 본문 근거를 찾아 정답과 동의 또는 부분 정답이 되지 않는지 검토한다. 모호하면 통과시키지 않는다. reason은 한국어로 간결히 작성한다.
 ${JSON.stringify({source,instruction,passage,boxContent,choices,subType,format,...(format==="constructed"?{modelAnswer:q.modelAnswer,scoringCriteria:q.scoringCriteria}:{})})}`,0,LOGIC_AUDIT_SCHEMA,deadline);
  if(!audit||!Array.isArray(audit.choiceJudgments)||audit.choiceJudgments.length!==(q.format==="mcq"?5:0)||audit.choiceJudgments.some((j,i)=>j.index!==i||typeof j.reason!=="string"||!j.reason.trim()||j.isAnswer!==(i===q.answer)))throw new AiRequestError(422,"choice-by-choice-audit","validation");
+ if(audit?.levelFit!==true)throw new AiRequestError(422,"school-level-fit","validation");
  if(!audit||audit.coherent!==true||audit.natural!==true||audit.grounded!==true||audit.preserved!==true||audit.valid!==true||!Array.isArray(audit.answerIndices)||(q.format==="mcq"?(audit.answerIndices.length!==1||audit.answerIndices[0]!==q.answer):audit.answerIndices.length!==0)) throw new AiRequestError(422,"logical-item-audit","validation");
  return q;
 }
@@ -551,18 +572,18 @@ export async function generateWithAi(s: GenerateSettings, avoid: string[]): Prom
   const nonce = crypto.randomUUID().slice(0, 8);
   const logical=needsLogicalPassage(s);
   const deadline=Date.now()+235_000;
-  const source=logical?await createLogicalPassage(s,avoid,nonce,deadline):"";
-  const prompt = buildPrompt(s, avoid, nonce)+(logical?`\n[확정된 원 지문 — 필수]\n${source}\n위 영어 지문을 그대로 사용한다. 발문 유형상 필요한 최소 조작(빈칸, 밑줄 기호, 오류, 순서, 삽입 등)만 허용하며 정답으로 복원했을 때 원 지문과 일치해야 한다. 지문 내용을 다시 쓰거나 인물을 추가하지 않는다. 어법 고쳐 쓰기 등은 의도된 오류만 삽입한다.`:"");
+  let source=logical?await createLogicalPassage(s,avoid,nonce,deadline):"";
+  const makePrompt = () => buildPrompt(s, avoid, nonce)+(logical?`\n[확정된 원 지문 — 필수]\n${source}\n위 영어 지문을 그대로 사용한다. 발문 유형상 필요한 최소 조작(빈칸, 밑줄 기호, 오류, 순서, 삽입 등)만 허용하며 정답으로 복원했을 때 원 지문과 일치해야 한다. 지문 내용을 다시 쓰거나 인물을 추가하지 않는다. 어법 고쳐 쓰기 등은 의도된 오류만 삽입한다.`:"");
   let feedback="";
   for(let attempt=0;;attempt++){
   try {
-  const raw = await callGeminiRaw(prompt+feedback, logical?0.3:0.7, RESPONSE_SCHEMA, deadline);
+  const raw = await callGeminiRaw(makePrompt()+feedback, logical?0.3:0.7, RESPONSE_SCHEMA, deadline);
   if(logical&&unwantedTeacherFrame(raw,s))throw new AiRequestError(422,"teacher-frame","validation");
   const q = buildValidatedQuestion(raw, {
     id: `ai-${Date.now()}-${nonce}`, area:s.area,level:s.level,difficulty:s.difficulty,categoryKey:s.categoryKey,categoryLabel:s.categoryLabel,subType:s.subType,grammarTargets:s.grammarTargets,topic:s.topic,
   });
   return await auditLogicalItem(q,source,deadline,logical?"exact":"standalone");
-  } catch(err){ if(!(err instanceof AiRequestError)||err.status!==422||attempt>=1||deadline-Date.now()<70000)throw err; feedback="\n이전 문항이 검증에 실패했다. 다음 실패 범주를 수정하여 동일 원 지문에서 새 문항을 생성하라: "+err.model; }
+  } catch(err){ if(!(err instanceof AiRequestError)||err.status!==422||attempt>=1||deadline-Date.now()<70000)throw err; if(logical&&err.model==="school-level-fit")source=await createLogicalPassage(s,avoid,nonce+"-retry",deadline); feedback="\n이전 문항이 검증에 실패했다. 다음 실패 범주를 수정하여 동일 원 지문에서 새 문항을 생성하라: "+err.model; }
   }
 }
 
@@ -583,8 +604,8 @@ export async function transformWithAi(s: TransformSettings): Promise<Question> {
     grammarTargets: s.grammarTargets,
     topic: "입력 문항 변형",
   });
-  return await auditLogicalItem(q,s.sourceText,deadline,"transform");
-  }catch(err){if(!(err instanceof AiRequestError)||err.status!==422||attempt>=1||deadline-Date.now()<70000)throw err;feedback="\n이전 결과의 검증 실패 범주를 수정하고 원문을 유지하여 다시 출제하라: "+err.model;}
+  return await auditLogicalItem(q,s.sourceText,deadline,"transform",!!s.level);
+  }catch(err){if(!(err instanceof AiRequestError)||![422,502,503].includes(err.status)||attempt>=1||deadline-Date.now()<70000)throw err;if(err.status===422)feedback="\n이전 결과의 검증 실패 범주를 수정하고 원문을 유지하여 다시 출제하라: "+err.model;else await new Promise(resolve=>setTimeout(resolve,1200));}
   }
 }
 
