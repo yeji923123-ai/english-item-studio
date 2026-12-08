@@ -130,3 +130,6 @@ body {
 @media screen and (max-width:600px){.studio-quick-actions{position:static}.studio-quick-actions .studio-action-buttons button{flex-basis:100%;min-height:46px}}
 
 .studio-choice-row{display:grid;grid-template-columns:1.6rem minmax(0,1fr);align-items:start;gap:4px;line-height:1.6;overflow-anchor:none}.studio-choice-row>div,.studio-choice-row>span:nth-child(2),.studio-choice-row>textarea{min-width:0;width:100%;margin:0}.exam-paper u,.reference-passage u{text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1px}@media print{.studio-choice-row{display:block}.studio-choice-row>div{display:inline;width:auto}}
+
+/* Keep choice labels and text in the same inline flow for native copy. */
+.studio-choice-row{display:block;line-height:1.6}.studio-choice-row>span:nth-child(2){display:inline;width:auto;padding:0}.studio-choice-row>textarea{display:inline-block;width:calc(100% - 2rem);vertical-align:top}.studio-choice-marker{display:inline;white-space:nowrap}.studio-passage-notes{text-align:right;font-size:.85em;line-height:1.5;margin-top:4px;white-space:normal}

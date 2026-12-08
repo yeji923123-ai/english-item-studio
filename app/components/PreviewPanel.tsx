@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { passageParts, stripUnderlineTags, validateMarkedQuestion } from "../lib/passageMarkup";
+import { splitPassageNotes } from "../lib/passageNotes";
 import { cleanChoiceAnalysis } from "../lib/choiceAnalysis";
 import EditorialPanel from "./EditorialPanel";
 import StudioIcon from "./StudioIcon";
@@ -56,6 +57,7 @@ function hasInlineChoices(q:Question){return q.format==="mcq"&&(q.categoryKey===
 
 function buildHwpHtml(q: Question, includeAnswer: boolean, number = 1) {
   const font = "font-family:'함초롬바탕','바탕',Batang,serif;font-size:10pt;line-height:165%;";
+  const {body,notes}=splitPassageNotes(q.passage);
   const passageLabel = q.area === "listening" ? "<b>[Listening Script]</b><br>" : "";
 
   const boxHtml = q.boxContent
@@ -67,7 +69,7 @@ function buildHwpHtml(q: Question, includeAnswer: boolean, number = 1) {
     q.format === "constructed"
       ? `<p style="${font}">답: ______________________________________________</p>`
       : hasInlineChoices(q) ? "" : q.choices
-          .map((c, i) => `<p style="${font}margin:0 0 2pt 0;">${CHOICE_MARKS[i]} ${escapeHtml(oneLine(stripMark(c)))}</p>`)
+          .map((c, i) => `<p style="${font}margin:0 0 2pt 0;">${CHOICE_MARKS[i]}&nbsp;${escapeHtml(oneLine(stripMark(c)))}</p>`)
           .join("");
 
   const answerBody =
@@ -94,7 +96,7 @@ function buildHwpHtml(q: Question, includeAnswer: boolean, number = 1) {
     `<p style="${font}"><b>${number}.&nbsp;${escapeHtml(cleanStem(q.instruction))}</b></p>` +
     boxHtml +
     `<table border="1" cellspacing="0" cellpadding="8" style="border-collapse:collapse;width:100%;border:1px solid #000;margin-bottom:10pt;">` +
-    `<tr><td style="${font}">${passageLabel}${passageParts(q).map(p=>p.underline?`<u>${escapeHtml(p.text)}</u>`:escapeHtml(p.text)).join("")}</td></tr></table>` +
+    `<tr><td style="${font}">${passageLabel}${passageParts({...q,passage:body}).map(p=>p.underline?`<u>${escapeHtml(p.text)}</u>`:escapeHtml(p.text)).join("")}${notes.map(n=>`<p align="right" style="text-align:right;font-size:9pt;margin:0;">${escapeHtml(n)}</p>`).join("")}</td></tr></table>` +
     choices +
     answer +
     `</body></html>`
@@ -111,8 +113,10 @@ function buildPlainText(q: Question, includeAnswer: boolean, number = 1) {
     lines.push("[제시문/박스]", q.boxContent, "");
   }
 
+  const {body,notes}=splitPassageNotes(q.passage);
   lines.push(
-    q.area === "listening" ? `[Listening Script]\n${stripUnderlineTags(q.passage)}` : passageParts(q).map(p=>p.text).join(""),
+    q.area === "listening" ? `[Listening Script]\n${stripUnderlineTags(body)}` : passageParts({...q,passage:body}).map(p=>p.text).join(""),
+    ...notes,
     "",
     ...(q.format === "constructed"
       ? ["답: ______________________________"]
@@ -312,7 +316,19 @@ export default function PreviewPanel({
   const isGrammar = q.categoryKey === "D" && q.area === "reading";
 
   return (
-    <div className="mx-auto w-full max-w-[840px] studio-preview" data-detail={studentMode?"all":detailTab}>
+    <div className="mx-auto w-full max-w-[840px] studio-preview" data-detail={studentMode?"all":detailTab} onCopy={e=>{
+      const sel=window.getSelection();
+      if(!sel||sel.isCollapsed||!sel.rangeCount||e.target instanceof HTMLTextAreaElement||e.target instanceof HTMLInputElement)return;
+      const fragment=sel.getRangeAt(0).cloneContents();
+      const holder=document.createElement('div');holder.append(fragment);
+      if(!holder.querySelector('.studio-choice-row,.studio-choice-marker'))return;
+      holder.querySelectorAll('.studio-choice-row').forEach(row=>{
+        const p=document.createElement('p');p.style.margin='0 0 2pt';
+        p.textContent=(row.textContent??'').replace(/\s+/g,' ').trim().replace(/^([①②③④⑤])\s*/, '$1 ');row.replaceWith(p);
+      });
+      const plain=sel.toString().replace(/(^|\n)([①②③④⑤])[ \t]*\r?\n[ \t]*(?=\S)/g,'$1$2 ').replace(/(^|\n)([①②③④⑤])(?=[A-Za-z가-힣])/g,'$1$2 ');
+      e.clipboardData.setData('text/plain',plain);e.clipboardData.setData('text/html',holder.innerHTML);e.preventDefault();
+    }}>
       {!studentMode && (onSave||onReview||onPaper) && (
         <div className="studio-quick-actions print:hidden" role="group" aria-label="문항 주요 작업">
           <div className="studio-action-heading"><strong>문항 관리</strong><span>{q.reviewStatus==='approved'?'검토 완료':q.reviewStatus==='reviewing'?'검토 중':'초안'}</span></div>
@@ -506,7 +522,7 @@ export default function PreviewPanel({
             onChange={(v) => update({ passage: v })}
             readOnly={studentMode}
             renderDisplay={
-              (v) => passageParts({...q,passage:v}).map((p,i) => p.underline ? <u key={i}>{p.text}</u> : <span key={i}>{studentMode?p.text:renderHighlighted(p.text, vocabLevel, extraSet, ignoredWords, glossMap)}</span>)
+              (v) => {const {body,notes}=splitPassageNotes(v);return <>{passageParts({...q,passage:body}).map((p,i) => p.underline ? <u key={i}>{p.text}</u> : <span key={i}>{studentMode?p.text:renderHighlighted(p.text, vocabLevel, extraSet, ignoredWords, glossMap)}</span>)}{notes.length>0&&<div className="studio-passage-notes">{notes.map((n,i)=><div key={i}>{n}</div>)}</div>}</>;}
             }
             multiline
             className="font-serif text-[16px] leading-[1.85] text-slate-900 whitespace-pre-line"
@@ -597,7 +613,7 @@ export default function PreviewPanel({
               return (
                 <div key={i} className="studio-choice-row">
                   <span
-                    className={`w-6 shrink-0 pt-0.5 text-center text-[16px] ${
+                    className={`studio-choice-marker text-[16px] ${
                       showAnswer && q.answer === i
                         ? "font-bold text-teal-600 print:text-slate-900"
                         : "text-slate-800"
