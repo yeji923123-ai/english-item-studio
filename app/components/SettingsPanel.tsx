@@ -8,7 +8,6 @@ import {
   DIFFICULTY_OPTIONS,
   GRAMMAR_TARGETS,
   LEVEL_OPTIONS,
-  TOPIC_GROUPS_BY_LEVEL,
   TOPIC_OPTIONS_BY_LEVEL,
   isGrammarCategory,
   type Area,
@@ -247,7 +246,6 @@ export default function SettingsPanel(props: SettingsPanelProps) {
           <Select
             value={topicSelect}
             options={level ? TOPIC_OPTIONS_BY_LEVEL[level] : []}
-            groups={level && level !== "high" ? TOPIC_GROUPS_BY_LEVEL[level] : undefined}
             onChange={onTopicSelectChange}
             disabled={!level || customTopic.trim().length > 0}
             placeholder={level ? "주제를 선택하세요" : "먼저 학교급을 선택하세요"}
@@ -259,7 +257,7 @@ export default function SettingsPanel(props: SettingsPanelProps) {
             placeholder="직접 입력 (예: 우리 동네 축제)"
             className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm text-slate-800 shadow-sm outline-none transition placeholder:text-slate-400 focus:border-teal-500 focus:ring-2 focus:ring-teal-200"
           />
-          <p className="mt-1.5 text-xs text-slate-500">{level === "elementary" || level === "middle" ? "교육과정 소재 9개 범주를 바탕으로 구성한 출제 예시입니다. " : ""}직접 입력한 주제가 있으면 우선 적용됩니다.</p>
+          <p className="mt-1.5 text-xs text-slate-500">{level === "elementary" || level === "middle" ? "학교급별 대표 소재입니다. " : ""}직접 입력한 주제가 있으면 우선 적용됩니다.</p>
         </section>
       </div>
 
