@@ -5,7 +5,7 @@ export function canMoveAnswer(q: Question): boolean {
   if (q.format !== 'mcq' || q.choices.length !== 5 || !Number.isInteger(q.answer) || q.answer < 0 || q.answer >= 5) return false;
   if (q.area !== 'reading' || q.categoryKey === 'D') return false;
   const kind = `${q.subType} ${q.instruction}`;
-  if (/어법|어휘|삽입|무관한|순서|밑줄|지칭|위치|도표|그림/.test(kind)) return false;
+  if (/어법|문맥상 어휘|낱말|삽입|무관한|순서|위치|도표|그림/.test(kind)) return false;
   if (/[①②③④⑤]/.test(q.passage + (q.boxContent ?? '') + q.instruction)) return false;
   if (q.choices.some(c => /[①②③④⑤]|[1-5]\s*번\s*(선지|선택지|문장)/.test(c))) return false;
   return ['A','B','C'].includes(q.categoryKey);

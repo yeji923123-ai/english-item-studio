@@ -45,7 +45,7 @@ export default function EditableText({
     if (editing && ref.current) {
       resize();
       const el = ref.current;
-      el.focus();
+      el.focus({preventScroll:true});
       el.setSelectionRange(el.value.length, el.value.length);
     }
   }, [editing]);
@@ -95,7 +95,7 @@ export default function EditableText({
             commit();
           }
         }}
-        className={`block w-full resize-none overflow-hidden rounded-md bg-teal-50/60 px-1.5 py-0.5 outline-none ring-2 ring-teal-400 ${className}`}
+        className={`block min-w-0 w-full resize-none overflow-hidden rounded-md bg-teal-50/60 px-1.5 py-0.5 outline-none ring-2 ring-teal-400 ${className}`}
       />
     );
   }

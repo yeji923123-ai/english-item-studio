@@ -112,7 +112,7 @@ function buildPlainText(q: Question, includeAnswer: boolean, number = 1) {
   }
 
   lines.push(
-    q.area === "listening" ? `[Listening Script]\n${stripUnderlineTags(q.passage)}` : stripUnderlineTags(q.passage),
+    q.area === "listening" ? `[Listening Script]\n${stripUnderlineTags(q.passage)}` : passageParts(q).map(p=>p.text).join(""),
     "",
     ...(q.format === "constructed"
       ? ["답: ______________________________"]
@@ -409,6 +409,17 @@ export default function PreviewPanel({
 
       {!studentMode && <div className="studio-preview-tabs print:hidden" role="group" aria-label="문항 상세 보기">{([['all','전체'],['question','문항'],['translation','해석'],['explanation','정답·해설'],['tools','편집·관리']] as const).map(([value,label])=><button key={value} type="button" aria-pressed={detailTab===value} onClick={()=>{setDetailTab(value);if(value==='translation'||value==='explanation')setShowAnswer(true)}}>{label}</button>)}</div>}
 
+      {!studentMode && q.format==='mcq' && <section className="mb-3 rounded-xl border border-teal-200 bg-white p-3 print:hidden">
+        <div className="flex flex-wrap items-center gap-2"><strong className="text-sm text-teal-900">정답 위치 변경</strong>{CHOICE_MARKS.map((mark,i)=><button key={mark} type="button" disabled={movingAnswer||(!canMoveAnswer(q)&&!linkedKind)||q.answer===i} aria-label={`정답 위치 ${mark}로 변경`} onClick={()=>void changeAnswer(i)} className={`h-9 w-9 rounded-lg border text-sm font-bold disabled:opacity-50 ${q.answer===i?'bg-teal-700 text-white':'bg-white text-slate-800'}`}>{mark}</button>)}</div>
+            {!studentMode && q.format === "mcq" && !canMoveAnswer(q) && <p className="mt-2 text-xs text-slate-500 print:hidden">{linkedKind ? '정답 위치 변경 시 AI가 지문·선지·해설·해석을 수정합니다. 결과를 확인한 후 적용하세요.' : '이 유형은 정답 위치 자동 변경을 지원하지 않습니다.'}</p>}
+            {movingAnswer && <p role="status" className="mt-2 text-sm font-semibold text-teal-700 print:hidden">새 정답 위치에 맞춰 문항 수정 중…</p>}
+            {!studentMode && candidate && candidate.original===q && <div className="mt-3 rounded-lg border border-teal-300 bg-white p-4 space-y-3 print:hidden">
+              <p className="font-bold text-teal-900">수정 결과 확인 · 정답 {CHOICE_MARKS[q.answer]} → {CHOICE_MARKS[candidate.revised.answer]}</p>
+              <p className="text-xs text-slate-600">번호와 지문 구조 검사를 통과했습니다. 정답 유일성과 해석의 정확성을 직접 확인한 후 적용하세요.</p>
+              {([['기존 문항',q],['수정 문항',candidate.revised]] as const).map(([label,item])=><div key={label} className="rounded border p-3 text-sm whitespace-pre-wrap"><p className="font-bold mb-2">{label}</p>{item.boxContent && <p className="mb-2">[제시문] {item.boxContent}</p>}<p>{passageParts(item).map((p,i)=>p.underline?<u key={i}>{p.text}</u>:<span key={i}>{p.text}</span>)}</p><p className="mt-2">{item.choices.map((c,i)=>`${CHOICE_MARKS[i]} ${oneLine(stripMark(c))}`).join('\n')}</p><p className="mt-2">[정답] {CHOICE_MARKS[item.answer]}</p><p>[해설] {item.explanation}</p><p>[해석] {item.translation}</p></div>)}
+              <div className="flex gap-2"><button type="button" className="rounded bg-teal-700 px-4 py-2 text-white text-sm font-bold" onClick={()=>{onChange(candidate.revised);setGlosses([]);setCandidate(null);onToast('수정 문항을 적용했습니다.');}}>수정 적용</button><button type="button" className="rounded border px-4 py-2 text-sm" onClick={()=>setCandidate(null)}>원본 유지</button></div>
+            </div>}
+      </section>}
       {/* 실제 시험지 카드 */}
       <article className="exam-paper rounded-2xl border border-slate-300 bg-white px-10 py-9 shadow-[0_4px_24px_rgba(15,23,42,0.06)] print:rounded-none print:border-0 print:p-0 print:shadow-none">
         <div className="studio-question-content"><header className="mb-6 border-b-2 border-slate-900 pb-3">
@@ -595,7 +606,7 @@ export default function PreviewPanel({
                 );
               }
               return (
-                <div key={i} className="leading-relaxed">
+                <div key={i} className="studio-choice-row">
                   <span
                     className={`w-6 shrink-0 pt-0.5 text-center text-[16px] ${
                       showAnswer && q.answer === i
@@ -702,28 +713,7 @@ export default function PreviewPanel({
                 {CHOICE_MARKS[q.answer]}
               </span>
 
-              <div className="ml-auto flex items-center gap-1.5 print:hidden">
-                {!studentMode && (
-                  <>
-                    <span className="mr-1 text-xs font-semibold text-slate-500">정답 위치 변경:</span>
-                    {CHOICE_MARKS.map((mark, i) => (
-                      <button
-                        key={mark}
-                        disabled={movingAnswer || (!canMoveAnswer(q) && !linkedKind)}
-                        title={linkedKind ? "AI로 지문과 해설까지 수정" : canMoveAnswer(q) ? "정답 선지 내용 유지, 위치 교환" : "이 유형은 자동 변경을 지원하지 않습니다."}
-                        onClick={() => void changeAnswer(i)}
-                        className={`h-7 w-7 rounded-md text-sm font-semibold transition ${
-                          q.answer === i
-                            ? "bg-teal-600 font-bold text-white shadow-sm"
-                            : "bg-white text-slate-700 ring-1 ring-slate-300 hover:bg-slate-100"
-                        }`}
-                      >
-                        {mark}
-                      </button>
-                    ))}
-                  </>
-                )}
-              </div>
+
             </div>
             )}
 
@@ -737,14 +727,6 @@ export default function PreviewPanel({
               className="text-sm leading-relaxed text-slate-800"
             />
 
-            {!studentMode && q.format === "mcq" && !canMoveAnswer(q) && <p className="mt-2 text-xs text-slate-500 print:hidden">{linkedKind ? '정답 위치 변경 시 AI가 지문·선지·해설·해석을 수정합니다. 결과를 확인한 후 적용하세요.' : '이 유형은 정답 위치 자동 변경을 지원하지 않습니다.'}</p>}
-            {movingAnswer && <p role="status" className="mt-2 text-sm font-semibold text-teal-700 print:hidden">새 정답 위치에 맞춰 문항 수정 중…</p>}
-            {!studentMode && candidate && candidate.original===q && <div className="mt-3 rounded-lg border border-teal-300 bg-white p-4 space-y-3 print:hidden">
-              <p className="font-bold text-teal-900">수정 결과 확인 · 정답 {CHOICE_MARKS[q.answer]} → {CHOICE_MARKS[candidate.revised.answer]}</p>
-              <p className="text-xs text-slate-600">번호와 지문 구조 검사를 통과했습니다. 정답 유일성과 해석의 정확성을 직접 확인한 후 적용하세요.</p>
-              {([['기존 문항',q],['수정 문항',candidate.revised]] as const).map(([label,item])=><div key={label} className="rounded border p-3 text-sm whitespace-pre-wrap"><p className="font-bold mb-2">{label}</p>{item.boxContent && <p className="mb-2">[제시문] {item.boxContent}</p>}<p>{passageParts(item).map((p,i)=>p.underline?<u key={i}>{p.text}</u>:<span key={i}>{p.text}</span>)}</p><p className="mt-2">{item.choices.map((c,i)=>`${CHOICE_MARKS[i]} ${oneLine(stripMark(c))}`).join('\n')}</p><p className="mt-2">[정답] {CHOICE_MARKS[item.answer]}</p><p>[해설] {item.explanation}</p><p>[해석] {item.translation}</p></div>)}
-              <div className="flex gap-2"><button type="button" className="rounded bg-teal-700 px-4 py-2 text-white text-sm font-bold" onClick={()=>{onChange(candidate.revised);setGlosses([]);setCandidate(null);onToast('수정 문항을 적용했습니다.');}}>수정 적용</button><button type="button" className="rounded border px-4 py-2 text-sm" onClick={()=>setCandidate(null)}>원본 유지</button></div>
-            </div>}
             {q.answerEvidence && <div className="mt-3 text-sm"><b>[정답 근거]</b><p className="whitespace-pre-wrap">{q.answerEvidence}</p></div>}
             {q.intent && <div className="mt-3 text-sm"><b>[출제 의도]</b><p>{q.intent}</p></div>}
             {!!q.choiceAnalysis?.length && <div className="mt-3 space-y-1 text-sm"><b>[선지별 풀이]</b>{q.choiceAnalysis.map((v,i)=><p key={i}>{CHOICE_MARKS[i]} {cleanChoiceAnalysis(v)}</p>)}</div>}
